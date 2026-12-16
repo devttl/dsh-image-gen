@@ -34,7 +34,7 @@ import { type ResolvedReferenceImage, resolveReferenceImages } from './reference
 import { decomposeSeedreamLayers, type LayerResult } from './seedream-layers.js'
 import { editSeedreamImage } from './seedream.js'
 import { generateSubscriptionImage, registerSubscriptionRoutes, subscriptionToolParameters, SubscriptionManager } from './subscription.js'
-import { CANVAS_STATE_ROUTE, DEFAULT_CLOUD_TIMEOUT_MS, IMAGE_GENERATION_NAMESPACE, cloudTimeoutFor, IMAGE_PROVIDERS, IMPORT_ROUTE, INSPIRATION_ROUTE, PREVIEW_ROUTE, STORAGE_STATS_ROUTE, STUDIO_ROUTE, TEST_CONNECTION_ROUTE, THUMB_ROUTE, VAULT_DELETE_ROUTE, VAULT_REFS_ROUTE, VAULT_ROUTE, ZIP_CANCEL_ROUTE, ZIP_PROGRESS_ROUTE, ZIP_ROUTE, mergeComfyUIPrompt, resolveOpenAICompatChannel, type ImageProvider } from './shared.js'
+import { CANVAS_STATE_ROUTE, DEFAULT_CLOUD_TIMEOUT_MS, IMAGE_GENERATION_NAMESPACE, cloudTimeoutFor, IMAGE_PROVIDERS, IMPORT_ROUTE, INSPIRATION_ROUTE, PREVIEW_ROUTE, STORAGE_STATS_ROUTE, STUDIO_ROUTE, TEST_CONNECTION_ROUTE, THUMB_ROUTE, VAULT_DELETE_ROUTE, VAULT_REFS_ROUTE, VAULT_ROUTE, VIDEO_ROUTE, ZIP_CANCEL_ROUTE, ZIP_PROGRESS_ROUTE, ZIP_ROUTE, mergeComfyUIPrompt, resolveOpenAICompatChannel, type ImageProvider } from './shared.js'
 import { createInspirationRoute } from './inspiration-route.js'
 import { BUNDLED_INSPIRATION_CATALOG, searchInspirationCases } from './inspiration.js'
 import { channelPollsTask, channelSelectsGif, chatToolSize, generateFromStudio, describeStudio } from './studio.js'
@@ -50,7 +50,8 @@ import { imageToolContext } from './image-tool-context.js'
 import { CLOUD_CAPABILITIES } from './capabilities.js'
 import { resolveWebAdmission, withWebAdmission, type WebAdmission } from './web-route.js'
 import { registerImageDeliverables, type ImageDeliverableNote } from './deliverables.js'
-import { registerCustomChannelTool } from './custom-channel-tool.js'
+import { registerVideoTools } from './video-tools.js'
+import { serveVideo } from './video-store.js'
 
 export { Config } from './config.js'
 export { IMAGE_ROUTE, DELETE_ROUTE, SAVE_WORKSPACE_ROUTE, imageAttachmentFromMeta } from './image-route.js'
@@ -245,7 +246,6 @@ function configForToolCall(config: Config, provider: ImageProvider | undefined, 
 }
 
 export function apply(ctx: Context, config: Config = {}): void {
-  registerCustomChannelTool(ctx)
   // DSH 0.1.7 resolves every `.volatile()` schema field into a stable box
   // whose `.get()` returns the current snapshot, so a settings edit lands
   // without restarting this fiber. Unbox on every read; older hosts hand
@@ -337,10 +337,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   let webAdmission: WebAdmission | undefined
   const getWebAdmission = () => resolveWebAdmission(webAdmission, current().requireHostAdmission === true)
   ctx.inject(['connection'], (connectionCtx: Context) => {
-    const check: WebAdmission = request => {
-      const admission = connectionCtx.connection.admit(request)
-      return 'rejection' in admission ? admission.rejection : undefined
-    }
+    const check: WebAdmission = request => connectionCtx.connection.requestRejection(request)
     webAdmission = check
     return () => { if (webAdmission === check) webAdmission = undefined }
   })
@@ -350,6 +347,10 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.inject(['webServer'], (webCtx: Context) => {
     const register = (route: WebRoute) => webCtx.webServer.register(withWebAdmission(route, getWebAdmission))
     registerSubscriptionRoutes(webCtx, subscriptionManager, getWebAdmission)
+    webCtx.effect(() => register({
+      kind: 'exact', path: VIDEO_ROUTE,
+      handler: (req, res) => serveVideo(webCtx, req, res),
+    }), 'dsh-image-gen: video route')
     webCtx.effect(() => register({
       kind: 'exact', path: SETTINGS_HEALTH_ROUTE,
       handler: (req, res) => serveSettingsHealth(req, res, settingsHealth()),
@@ -500,6 +501,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       text: () => canvasMirror.digest(),
     }), 'dsh-image-gen: canvas context')
   })
+  ctx.inject(['jobs'], owner => registerVideoTools(owner, current))
   registerCanvasTools(ctx, canvasMirror, {
     // Materialization hook: view_canvas persists a screenshot only when the
     // model actually views it. The content-addressed store dedupes repeat
@@ -677,9 +679,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       signal,
       ...(size === undefined ? {} : { size }),
       ...(quality === undefined ? {} : { quality }),
-       ...(extraBody === undefined ? {} : { extraBody }),
-       ...(active.provider === 'openai-compat' && active.customProtocol !== undefined ? { customProtocol: active.customProtocol } : {}),
-       ...(arkOptions === undefined ? {} : { arkOptions }),
+      ...(extraBody === undefined ? {} : { extraBody }),
+      ...(arkOptions === undefined ? {} : { arkOptions }),
       // The ModelScope async format also switches generation to the task flow (#140).
       ...(asyncTask ? { asyncImages: true } : {}),
       // A polled task can run for minutes, so it gets the long default timeout like a GIF.
