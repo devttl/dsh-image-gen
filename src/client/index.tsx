@@ -1,11 +1,13 @@
+// Must stay the first import: it makes CSS.supports callable before tldraw's
+// module-scope environment probe runs (#40, #172); see css-supports-shim.ts.
+import './tl/css-supports-shim.js'
+import { videoDefinition, VideoResultNode } from './video-view.js'
 import { installDatalistScrollFix } from './datalist-scroll-fix.js'
 import { compatEditFormat } from '../watermark.js'
-import { useCallback, useEffect, useId, useState, useRef, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useId, useState, useRef, type ChangeEvent, type FormEvent } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { fetchSettingsHealth, settingsState, type SettingsScopeSnapshot, type SettingsState } from './settings-state.js'
-import { entryVisibility, type EntryVisibilityKey, type EntryVisibilitySettings, type EntryVisibilitySnapshot } from './entry-visibility.js'
-import { fetchLatestVersion, hasVersionUpdate, IMAGE_GENERATION_PACKAGE, IMAGE_GENERATION_VERSION, makeVersionState, versionCheckError, type VersionCheckState } from './version-check.js'
 import type { SettingsHealth } from '../shared.js'
 export type { SettingsScopeSnapshot } from './settings-state.js'
 export interface SettingsScope<T> {
@@ -17,7 +19,7 @@ export interface SettingsScope<T> {
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import {
   currentSeedreamModel,
@@ -60,8 +62,13 @@ import { GalleryViewTab, type GalleryViewTabProps, type LocaleService } from './
 import { GeneratedImageCard, GeneratedImagesCard, PromotedImageResultNode, type ImageCardFace } from './image-result-view.js'
 export { GeneratedImageCard, GeneratedImagesCard, PromotedImageResultNode } from './image-result-view.js'
 import { DICT, type DictKey } from './plugin-i18n.js'
+import { PLUGIN_STYLE } from './plugin-style.js'
+import { GIF_STYLE } from './gif-style.js'
 import { createCanvasSessionSelection, startConversationLandings, type CanvasSessions, type CanvasSessionSelection } from './tl/conversation-landings.js'
-import { customChannelProposalDefinition, CustomChannelProposalCard } from './custom-channel-card.js'
+import { STUDIO_STYLE } from './studio-style.js'
+import { TL_CSS } from './tl/tl-css.js'
+import { TL_THEME_CSS } from './tl/tl-theme-css.js'
+import { INSPIRATION_STYLE } from './inspiration-style.js'
 import {
   IMAGE_RESULT_NODE_KIND,
   createImageResultDefinition,
@@ -69,12 +76,12 @@ import {
 import { conversationRegenerateRequest } from './conversation-regenerate.js'
 import { parseExtraFields, parseSizeTable } from './output-settings.js'
 import { DEFAULT_COMPAT_QUALITIES, validateOfficialSize } from '../openai-output.js'
-import { ImageProviderPill, type ProviderPillFace } from './provider-pill.js'
+import { ImageProviderPill, PROVIDER_PILL_STYLE, type ProviderPillFace } from './provider-pill.js'
 import { writeSetting } from './settings-write.js'
 import { parseProxyEndpoint, type ProviderProxyMode, type ProviderProxySettings } from '../proxy-settings.js'
 import { StudioShortcutButton, type SidebarRightFace } from './studio-shortcut.js'
 import { createImageGenerationActivity, registerImageGenerationActivity, type SessionPanelActivities } from './session-activity.js'
-import { ArrowLeft, Image as ImageIcon, KeyRound, Settings2, SlidersHorizontal, Sparkles } from 'lucide-react'
+import { Image as ImageIcon } from 'lucide-react'
 
 /** Build timestamp injected by tsdown at bundle time. */
 declare const __CANVAS_BUILD_TS__: string
@@ -106,13 +113,14 @@ interface ImageSettings {
   openaiCompatActiveChannel?: string
   openaiCompatSupportsGif?: boolean
   openaiCompatEditModel?: string
+  openaiCompatVideoModel?: string
   openaiCompatSizes?: Record<string, Record<string, string>>
   openaiCompatQuality?: string
   openaiCompatQualityOptions?: string[]
   openaiCompatExtraBody?: Record<string, unknown>
   openaiCompatEditSizeMode?: 'auto' | 'selected'
   /** Edit-request shape for the openai-compat relay (#41); see src/config.ts. `modelscopeAsync` also switches generation to the async task flow (#140). */
-  openaiCompatEditFormat?: 'multipart' | 'jsonImageUrlArray' | 'formReferenceImages' | 'siliconflowJson' | 'modelscopeAsync' | 'openrouterJson'
+  openaiCompatEditFormat?: 'multipart' | 'jsonImageUrlArray' | 'formReferenceImages' | 'siliconflowJson' | 'modelscopeAsync'
   providerProxies?: ProviderProxySettings
   /** Extra JSON fields merged into the JSON edit body; ignored in multipart mode. */
   openaiCompatEditExtra?: Record<string, unknown>
@@ -137,28 +145,10 @@ interface ImageSettings {
   comfyuiWorkflowName?: string
   comfyuiTimeoutMs?: number
   saveToWorkspace?: boolean
+  saveVideoToWorkspace?: boolean
   workspaceFolder?: string
   showProviderPill?: boolean
-}
-function registerVisibleSlot(
-  owner: Context,
-  slot: string,
-  options: Record<string, unknown>,
-  component: unknown,
-  enabled: (value: EntryVisibilitySnapshot) => boolean,
-  scope: EntryVisibilitySettings,
-  name: string,
-): () => void {
-  const register = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
-  let unregister: (() => void) | undefined
-  const sync = (): void => {
-    const visible = enabled(scope.getSnapshot())
-    if (visible && !unregister) unregister = register({ name: slot, ...options }, component)
-    else if (!visible && unregister) { unregister(); unregister = undefined }
-  }
-  const stop = scope.subscribe(sync)
-  sync()
-  return () => { stop(); unregister?.(); unregister = undefined }
+  tldrawLicenseKey?: string
 }
 interface CredentialInfo { configured?: boolean; source?: string; writable?: boolean }
 interface CredentialResult { ok: boolean; value?: Readonly<Record<string, CredentialInfo>> }
@@ -189,20 +179,12 @@ interface SettingsFace {
   credentialsAvailable: () => boolean
   locale?: LocaleService | undefined
   credentialEvents?: CredentialEvents | undefined
-  onBack?: (() => void) | undefined
 }
-// DSH 0.4 carries a bundle's configuration page in the keyed
-// `plugins.bundle.config` slot of the Plugins manager. The manager passes the
-// requested view; the legacy seats and the standalone main panel have no view
-// and keep rendering the full page.
-type SettingsCardProps =
-  Omit<PropsRuntime<'plugins.bundle.config'>, 'view'>
-  & { view?: 'summary' | 'page' | undefined }
-  & InjectFace<SettingsFace>
+type SettingsCardProps = PropsRuntime<'settings.plugins.tab'> & InjectFace<SettingsFace>
 type SlotInject = (key: string, factory: () => () => void) => void
 
 interface ModernUiConversation {
-  events: { register(definition: ReturnType<typeof createImageResultDefinition> | typeof customChannelProposalDefinition): () => void }
+  events: { register(definition: ReturnType<typeof createImageResultDefinition> | typeof videoDefinition): () => void }
 }
 
 /** Right-sidebar tab-type registration id (DSH 0.1.5 `sidebarRightTabs`). */
@@ -285,38 +267,8 @@ export function apply(ctx: Context): void {
     ?? settingsScopeApi?.bind<ImageSettings>({ namespace: IMAGE_GENERATION_NAMESPACE })
     ?? degradedScope<ImageSettings>()
   const locale = ctx.get('locale') as LocaleService | undefined
-  let openPluginSettings: () => void = () => { window.dispatchEvent(new CustomEvent('dsh-image-gen:open-settings')) }
-  let openPluginDetail: () => void = () => { window.dispatchEvent(new CustomEvent('dsh-image-gen:open-detail')) }
-  ;(ctx.inject as unknown as (services: string[], callback: (owner: Context) => void) => void)(['layout'], owner => {
-    const layout = owner.get('layout') as { selectPanel?: (panelId: unknown) => void } | undefined
-    if (typeof layout?.selectPanel === 'function') {
-      openPluginSettings = () => layout.selectPanel?.('image-gen-settings')
-      openPluginDetail = () => {
-        // DSH 0.4's Plugins manager publishes `pluginNavigation.openBundle`,
-        // which selects the panel and opens this bundle's settings detail
-        // without touching the current Session.
-        const navigation = (owner.get as (name: string) => unknown)('pluginNavigation') as { openBundle?: (packageName: string) => void } | undefined
-        if (typeof navigation?.openBundle === 'function') {
-          try {
-            navigation.openBundle(IMAGE_GENERATION_PACKAGE)
-            return
-          } catch (error) {
-            console.warn('dsh-image-gen: pluginNavigation.openBundle failed; falling back to the plugin list', error)
-          }
-        }
-        // Older hosts own detail navigation inside the Plugins panel itself:
-        // after switching panels, click the current bundle row so the user
-        // lands on this plugin's detail page.
-        layout.selectPanel?.('plugins')
-        globalThis.setTimeout(() => {
-          const nodes = Array.from(document.querySelectorAll<HTMLElement>('button,[role="button"]'))
-          const row = nodes.find(node => /dsh-image-gen/i.test(node.textContent ?? ''))
-          row?.click()
-        }, 80)
-      }
-    }
-  })
   const promotion = { enabled: false }
+  const selection = createCanvasSessionSelection()
   ctx.effect(() => installDatalistScrollFix() || (() => {}), 'dsh-image-gen: datalist scroll handling')
 
   ;(ctx.inject as unknown as (services: string[], callback: (owner: Context) => void) => void)(
@@ -324,7 +276,6 @@ export function apply(ctx: Context): void {
     owner => {
       const sessions = owner.get('sessions') as CanvasSessions | undefined
       if (typeof sessions?.binding !== 'function' || typeof sessions.list?.subscribe !== 'function') return
-      const selection = createCanvasSessionSelection()
       owner.effect(() => startConversationLandings(sessions, selection), 'dsh-image-gen: live canvas images')
       // Optional injection keeps old hosts working and also handles uiSession
       // becoming available after the session controller has already started.
@@ -347,6 +298,16 @@ export function apply(ctx: Context): void {
       })
     },
   )
+
+  ctx.effect(() => {
+    const style = document.createElement('style')
+    style.dataset.plugin = 'dsh-image-gen'
+    style.textContent = `${PLUGIN_STYLE}\n${GIF_STYLE}\n${STUDIO_STYLE}\n${INSPIRATION_STYLE}\n${PROVIDER_PILL_STYLE}\n${TL_CSS}\n${TL_THEME_CSS}`
+    document.head.appendChild(style)
+    return () => {
+      style.remove()
+    }
+  }, 'dsh-image-gen: styles')
 
   // One-time cleanup: the workflow canvas tab was removed; drop its orphaned
   // IndexedDB database. Best-effort only: a missing database succeeds
@@ -377,12 +338,12 @@ export function apply(ctx: Context): void {
         key: IMAGE_RESULT_NODE_KIND,
         inject: () => ({ locale }),
       }, PromotedImageResultNode))
-      owner.effect(() => uiConversation.events.register(customChannelProposalDefinition), 'dsh-image-gen: custom image channel proposal node')
+      owner.effect(() => uiConversation.events.register(videoDefinition), 'dsh-image-gen: video result node')
       ;(owner.slots.inject as SlotInject)('conversation.chat.node', () => ownerRegister({
         name: 'conversation.chat.node',
-        key: customChannelProposalDefinition.kind,
-        inject: () => ({ scope, credentials: credentialsProxy }),
-      }, CustomChannelProposalCard))
+        key: videoDefinition.kind,
+        inject: () => ({ locale }),
+      }, VideoResultNode))
     },
   )
 
@@ -401,24 +362,25 @@ export function apply(ctx: Context): void {
       return () => { credentialListeners.delete(callback) }
     },
   }
-  // DSH 0.4's Plugins manager declares the keyed slot
-  // 'plugins.bundle.config' on the root of a bundle's detail page. Registering
-  // our package name there makes the bundle configurable; the manager renders
-  // it with view: 'page' and the card draws its own title, form and save
-  // controls. The keyed list slot 'plugins.bundle.config' replaces the removed
-  // `settings.plugins.tab` seat, and the card owns its update notice so the
-  // bundle config region stays one component.
+  // The card lives on this plugin's own page in the Plugins manager. DSH's
+  // plugins page renders the keyed list slot 'plugins.bundle.config' inside a
+  // bundle's detail page — keyed by the bundle's package name — so the card is
+  // one click from the plugin row it configures, and the settings rail keeps no
+  // extra row or tab. The page host renders it with view: 'page' and the card
+  // draws its own title, form and save controls.
   //
-  // The older per-plugin seat ('settings.plugin.item') stays registered so one
-  // build stays reachable on legacy hosts; a host without that slot never
-  // mounts it. Styles are no longer mounted here: the client module meta's
-  // `stylesheets` are owned by the DSH 0.4 renderer.
+  // The older per-plugin seat ('settings.plugin.item', hosts <=0.1.5) stays
+  // registered so one build stays reachable on every host this plugin supports;
+  // a host without that slot never mounts it.
   const injectSettingsItem = (owner: Context): void => {
     const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
-    const injectSettingsFace = (): SettingsFace => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale, credentialEvents, onBack: openPluginDetail })
-    ;(owner.slots.inject as SlotInject)('plugins.bundle.config', () => ownerRegister({
+    const injectSettingsFace = (): SettingsFace => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale, credentialEvents })
+    ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('plugins.bundle.config', () => ownerRegister({
       name: 'plugins.bundle.config',
-      key: IMAGE_GENERATION_PACKAGE,
+      // Keyed slots select by bundle package name, and this plugin ships as the
+      // 'dsh-image-gen' bundle.
+      key: 'dsh-image-gen',
+      locale,
       inject: injectSettingsFace,
     }, ImageGenerationSettingsCard))
     ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('settings.plugin.item', () => ownerRegister({
@@ -435,7 +397,7 @@ export function apply(ctx: Context): void {
     const sidebarRight = owner.get('sidebarRight') as SidebarRightFace | undefined
     if (sidebarRight === undefined) return
     const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
-    ;(owner.slots.inject as SlotInject)('conversation.input.right', () => ownerRegister({
+    ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('conversation.input.right', () => ownerRegister({
       name: 'conversation.input.right',
       id: 'image-studio',
       // After the provider pill (order 10), so the icon is next to the model select.
@@ -450,7 +412,7 @@ export function apply(ctx: Context): void {
   // without leaving the chat. Writes the same 'provider' field as the card.
   const injectComposerPill = (owner: Context): void => {
     const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
-    ;(owner.slots.inject as SlotInject)('conversation.input.right', () => ownerRegister({
+    ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('conversation.input.right', () => ownerRegister({
       name: 'conversation.input.right',
       id: 'image-provider',
       order: 10,
@@ -483,11 +445,6 @@ export function apply(ctx: Context): void {
   }
   /** False while the host core exposes no credentials service (preview cores). */
   const credentialsAvailable = (): boolean => credentialsRef.current !== undefined
-  ;(ctx.slots.inject as SlotInject)('main', () => register({
-    name: 'main',
-    key: 'image-gen-settings',
-    inject: () => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale, credentialEvents, onBack: openPluginDetail }),
-  }, ImageGenerationSettingsCard))
   injectSettingsItem(ctx)
   injectComposerPill(ctx)
   // Preview cores can expose the credentials service after this plugin loads:
@@ -519,51 +476,44 @@ export function apply(ctx: Context): void {
     inject: (): ImageCardFace => ({ locale, promoted: promotion.enabled }),
   }, GeneratedImageCard))
 
-  // 3. Native conversation view tabs (DSH official slot: 'conversation.view').
-  // Each image surface is a first-class chat tab; the view's own tab bar is
-  // hidden here because the host now renders these four entries at the top.
-  const conversationViews: Array<{ id: string; zh: string; en: string; defaultTab: Exclude<GalleryViewTabProps['defaultTab'], undefined>; order: number; visibility: EntryVisibilityKey }> = [
-    { id: 'gallery', zh: '图库', en: 'Gallery', defaultTab: 'gallery', order: 20, visibility: 'showConversationGallery' },
-    { id: 'studio', zh: '工作台', en: 'Studio', defaultTab: 'studio', order: 21, visibility: 'showConversationStudio' },
-    { id: 'inspiration', zh: '灵感', en: 'Inspiration', defaultTab: 'inspiration', order: 22, visibility: 'showConversationInspiration' },
-    { id: 'favorites', zh: '收藏', en: 'Favorites', defaultTab: 'favorites', order: 23, visibility: 'showConversationFavorites' },
-  ]
-  for (const view of conversationViews) {
-    ;(ctx.slots.inject as SlotInject)('conversation.view', () => registerVisibleSlot(ctx, 'conversation.view', {
-      id: view.id,
-      order: view.order,
-      label: () => locale?.getSnapshot?.()?.active?.startsWith('en') ? view.en : view.zh,
-      inject: (): GalleryViewTabProps => ({ locale, credentialEvents, onOpenSettings: openPluginSettings, onOpenPluginDetail: openPluginDetail, defaultTab: view.defaultTab, tabScope: 'conversation', showTabBar: false, rememberTab: false }),
-    }, GalleryViewTab, value => value[view.visibility], entryVisibility, `dsh-image-gen: conversation view ${view.id}`))
-  }
+  // 3. Native conversation view tab (DSH official slot: 'conversation.view')
+  ;(ctx.slots.inject as SlotInject)('conversation.view', () => register({
+    name: 'conversation.view',
+    id: 'gallery',
+    order: 20,
+    label: () => {
+      const active = locale?.getSnapshot?.()?.active
+      return active?.startsWith('en') ? 'Visual Studio' : '视觉创作'
+    },
+    inject: () => ({ locale, credentialEvents, selection }),
+  }, GalleryViewTab))
 
   // 4. Global left-sidebar panel (DSH `main` + `sidebar.panellist`). Both
   // injections are deferred seats: hosts without the global sidebar never call
   // the factories, so older hosts keep only the conversation-view entry above.
-  ;(ctx.slots.inject as SlotInject)('main', () => registerVisibleSlot(ctx, 'main', {
+  ;(ctx.slots.inject as SlotInject)('main', () => register({
+    name: 'main',
     key: 'image-gen',
     inject: (): GalleryViewTabProps => ({
       locale,
-      credentialEvents,
-      onOpenSettings: openPluginSettings,
-      onOpenPluginDetail: openPluginDetail,
+      selection, credentialEvents,
       inSidebar: false,
       defaultTab: 'gallery',
-      tabScope: 'sidebar',
     }),
-  }, GalleryViewTab, value => value.showGallerySidebar, entryVisibility, 'dsh-image-gen: gallery sidebar panel'))
-  ;(ctx.slots.inject as SlotInject)('sidebar.panellist', () => registerVisibleSlot(ctx, 'sidebar.panellist', {
+  }, GalleryViewTab))
+  ;(ctx.slots.inject as SlotInject)('sidebar.panellist', () => register({
+    name: 'sidebar.panellist',
     id: 'image-gen',
     order: 15,
     label: () => {
       const active = locale?.getSnapshot?.()?.active
-      return active?.startsWith('en') ? 'Images' : '画廊'
+      return active?.startsWith('en') ? 'Visual Studio' : '视觉创作'
     },
-  }, ImageGenSidebarIcon, value => value.showGallerySidebar, entryVisibility, 'dsh-image-gen: gallery sidebar icon'))
+  }, ImageGenSidebarIcon))
 
   // 5. Right-sidebar studio tab (DSH 0.1.5 official `sidebar.right.pane.tab`
   // seat): the native conversation keeps the main column while the workbench -
-  // Fabric.js infinite canvas + generate form + recent list - docks beside it in
+  // tldraw infinite canvas + generate form + recent list - docks beside it in
   // the old image-details seat. Two-stage registration, exactly as
   // ui-sidebar-documentpreview does it: the type into `sidebarRightTabs`, the
   // body into the keyed seat under the definition's id. Deferred injection
@@ -580,76 +530,28 @@ export function apply(ctx: Context): void {
       // Stage one - the page type. The guide entry is the only one registered
       // (the shipped guide declares none), so `defaultSeed` lands every new
       // sidebar straight onto the studio tab.
+      owner.effect(() => sidebarTabs.register({
+        id: SIDEBAR_STUDIO_TAB_ID,
+        kind: SIDEBAR_STUDIO_TAB_KIND,
+        priority: 'extension',
+        title: () => sidebarTitle(),
+        guide: [{ order: 100, title: () => sidebarTitle() }],
+      }), 'dsh-image-gen: sidebar studio tab type')
+      // Stage two - the body, keyed by the definition id.
       const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
-      let unregisterTab: (() => void) | undefined
-      let unregisterBody: (() => void) | undefined
-      const sync = (): void => {
-        const visible = entryVisibility.getSnapshot().showRightSidebarStudio
-        if (visible && !unregisterTab) {
-          unregisterTab = sidebarTabs.register({
-            id: SIDEBAR_STUDIO_TAB_ID,
-            kind: SIDEBAR_STUDIO_TAB_KIND,
-            priority: 'extension',
-            title: () => sidebarTitle(),
-            guide: [{ order: 100, title: () => sidebarTitle() }],
-          })
-          unregisterBody = ownerRegister({
-            name: 'sidebar.right.pane.tab',
-            key: SIDEBAR_STUDIO_TAB_ID,
-            inject: (): GalleryViewTabProps => ({
-              locale,
-              credentialEvents,
-              onOpenSettings: openPluginSettings,
-              onOpenPluginDetail: openPluginDetail,
-              inSidebar: true,
-              defaultTab: 'studio',
-              initialCanvasSurface: 'infinite',
-              tabScope: 'conversation',
-            }),
-          }, GalleryViewTab)
-        } else if (!visible) {
-          unregisterBody?.(); unregisterBody = undefined
-          unregisterTab?.(); unregisterTab = undefined
-        }
-      }
-      const unsubscribe = entryVisibility.subscribe(sync)
-      sync()
-      owner.effect(() => () => {
-        unsubscribe()
-        unregisterBody?.(); unregisterTab?.()
-        unregisterBody = undefined; unregisterTab = undefined
-      }, 'dsh-image-gen: sidebar studio visibility')
+      ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('sidebar.right.pane.tab', () => ownerRegister({
+        name: 'sidebar.right.pane.tab',
+        key: SIDEBAR_STUDIO_TAB_ID,
+        inject: (): GalleryViewTabProps => ({
+          locale,
+          selection, credentialEvents,
+          inSidebar: true,
+          defaultTab: 'studio',
+          initialCanvasSurface: 'infinite',
+        }),
+      }, GalleryViewTab))
     },
   )
-}
-
-interface PluginBundleUpdateNoticeProps {
-  view: 'summary' | 'page'
-  locale?: LocaleService | undefined
-}
-type PluginBundleUpdateNoticeFace = Pick<PluginBundleUpdateNoticeProps, 'locale'>
-
-function PluginBundleUpdateNotice({ view, locale }: PluginBundleUpdateNoticeProps) {
-  const [state, setState] = useState<VersionCheckState>({ status: 'idle', current: IMAGE_GENERATION_VERSION })
-  const [english, setEnglish] = useState(() => locale?.getSnapshot().active?.startsWith('en') ?? false)
-  useEffect(() => {
-    if (!locale) return
-    const updateLanguage = (): void => setEnglish(locale.getSnapshot().active?.startsWith('en') ?? false)
-    updateLanguage()
-    return locale.subscribe(updateLanguage)
-  }, [locale])
-  useEffect(() => {
-    if (view !== 'page') return
-    const controller = new AbortController()
-    void fetchLatestVersion(controller.signal).then(latest => setState(makeVersionState(latest))).catch(error => {
-      if (!controller.signal.aborted) setState(versionCheckError(error))
-    })
-    return () => controller.abort()
-  }, [view])
-  if (view !== 'page' || !hasVersionUpdate(state)) return null
-  return <div className="dsh-ig-version-update-pill" role="status">
-    {english ? `New version · v${state.latest}` : `新版本 · v${state.latest}`}
-  </div>
 }
 
 function asModernUiConversation(value: unknown): ModernUiConversation | undefined {
@@ -711,6 +613,7 @@ interface ProviderRowState {
   models: string[]
   supportsGif: boolean
   editModel: string
+  videoModel: string
   baseURL: string
   googleNative: boolean
   keyInput: string
@@ -729,7 +632,7 @@ interface ProviderRowState {
   activeWorkflow: string
   timeoutSeconds: number
   /** openai-compat only: edits request shape (#41). `modelscopeAsync` also switches generation to the async task flow (#140). Other rows keep the default. */
-  editFormat: 'multipart' | 'jsonImageUrlArray' | 'formReferenceImages' | 'siliconflowJson' | 'modelscopeAsync' | 'openrouterJson'
+  editFormat: 'multipart' | 'jsonImageUrlArray' | 'formReferenceImages' | 'siliconflowJson' | 'modelscopeAsync'
   /** openai-compat only: extra JSON fields for the JSON edit body, as user text. */
   editExtraText: string
   sizeTableText: string
@@ -751,6 +654,7 @@ function emptyProviderRow(): ProviderRowState {
     models: [],
     supportsGif: false,
     editModel: '',
+    videoModel: '',
     baseURL: '',
     googleNative: false,
     keyInput: '',
@@ -838,7 +742,7 @@ function editExtraTextOf(value: Record<string, unknown> | undefined): string {
 
 /** Persisted or selected edit-format value → row state; unknown values fall back to standard multipart. */
 function parseEditFormat(value: string | undefined): ProviderRowState['editFormat'] {
-  return value === 'jsonImageUrlArray' || value === 'formReferenceImages' || value === 'siliconflowJson' || value === 'modelscopeAsync' || value === 'openrouterJson' ? value : 'multipart'
+  return value === 'jsonImageUrlArray' || value === 'formReferenceImages' || value === 'siliconflowJson' || value === 'modelscopeAsync' ? value : 'multipart'
 }
 
 function compatChannelRowKey(channelId: string): `openai-compat:${string}` {
@@ -852,6 +756,7 @@ function compatRowFields(channel: OpenAICompatChannel): Partial<ProviderRowState
     models: resolveOpenAICompatModels({ openaiCompatModel: channel.model, openaiCompatModels: channel.models ?? [] }),
     supportsGif: channel.supportsGif === true,
     editModel: channel.editModel ?? '',
+    videoModel: channel.videoModel ?? '',
     baseURL: channel.baseURL,
     editFormat: parseEditFormat(channel.editFormat),
     editExtraText: editExtraTextOf(channel.editExtra),
@@ -927,32 +832,23 @@ function rowsFromSettings(value: ImageSettings | undefined): ProviderRows {
 
 /** Edit each provider independently, pick an explicit default, and verify keys inline. */
 export function ImageGenerationSettingsCard(props: SettingsCardProps) {
-  // The bundle detail page can mount this keyed slot without the legacy
-  // settings face. Keep the version/update card visible in that case instead
-  // of crashing the whole configuration region.
-  const effectiveScope = props.scope ?? degradedScope<ImageSettings>()
-  const effectiveCredentials: CredentialsRemote = props.credentials ?? {
-    describe: async () => ({ ok: false as const }),
-    set: async () => ({ ok: false as const, error: { message: 'credentials service unavailable' } }),
-    unset: async () => ({ ok: false as const, error: { message: 'credentials service unavailable' } }),
-  }
-  const effectiveCredentialsAvailable = props.credentialsAvailable ?? (() => false)
   // Always open: DSH renders this card inside the plugin's own page, so the
   // old click-to-expand header (and the card chrome around the fields) is gone
   // — the fields sit directly on the page. `open` stays as the flag the
   // health/login effects gate on, and is now simply always true.
   const [open] = useState(true)
-  const [settingsSection, setSettingsSection] = useState<'general' | 'providers' | 'interface' | 'advanced'>('general')
-  const [snapshot, setSnapshot] = useState(() => effectiveScope.getSnapshot())
+  const [snapshot, setSnapshot] = useState(() => props.scope.getSnapshot())
   const [health, setHealth] = useState<SettingsHealth>()
   const state = settingsState(snapshot, health)
   const settingsWritable = state === 'ready'
   const [lang, setLang] = useState(() => (props.locale?.getSnapshot?.()?.active?.startsWith('en') ? 'en' : 'zh'))
-  const [defaultProvider, setDefaultProvider] = useState<Provider>(() => effectiveScope.getSnapshot().value?.provider ?? 'google')
+  const [defaultProvider, setDefaultProvider] = useState<Provider>(() => props.scope.getSnapshot().value?.provider ?? 'google')
   const [providerMessage, setProviderMessage] = useState('')
   const [providerMessageIsError, setProviderMessageIsError] = useState(false)
+  const [advancedExpanded, setAdvancedExpanded] = useState(false)
   const [proxyFilter, setProxyFilter] = useState<ProviderProxyFilter>('configured')
   const proxyPanelId = useId()
+  const advancedPanelId = useId()
   const [providerProxyDrafts, setProviderProxyDrafts] = useState<ProviderProxySettings>({})
   const [providerProxyBusy, setProviderProxyBusy] = useState<Provider>()
   const pendingProxySave = useRef(false)
@@ -961,28 +857,30 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     return { mode: value?.mode ?? 'inherit', url: value?.url ?? '' }
   }
   const [providerProxyMessages, setProviderProxyMessages] = useState<Record<string, { text: string; error: boolean }>>({})
-  const [cloudTimeoutSeconds, setCloudTimeoutSeconds] = useState(() => (effectiveScope.getSnapshot().value?.cloudTimeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS) / 1000)
+  const [cloudTimeoutSeconds, setCloudTimeoutSeconds] = useState(() => (props.scope.getSnapshot().value?.cloudTimeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS) / 1000)
   const [cloudTimeoutMessage, setCloudTimeoutMessage] = useState('')
-  const [saveToWorkspace, setSaveToWorkspace] = useState(() => effectiveScope.getSnapshot().value?.saveToWorkspace ?? true)
-  const [workspaceFolder, setWorkspaceFolder] = useState(() => effectiveScope.getSnapshot().value?.workspaceFolder ?? 'dsh-image-gen')
-  const [showPill, setShowPill] = useState(() => effectiveScope.getSnapshot().value?.showProviderPill === true)
-  const [visibilitySnapshot, setVisibilitySnapshot] = useState(() => entryVisibility.getSnapshot())
-  const showConversationGallery = visibilitySnapshot.showConversationGallery
-  const showConversationStudio = visibilitySnapshot.showConversationStudio
-  const showConversationInspiration = visibilitySnapshot.showConversationInspiration
-  const showConversationFavorites = visibilitySnapshot.showConversationFavorites
-  const showGallerySidebar = visibilitySnapshot.showGallerySidebar
-  const showRightSidebarStudio = visibilitySnapshot.showRightSidebarStudio
+  const [saveToWorkspace, setSaveToWorkspace] = useState(() => props.scope.getSnapshot().value?.saveToWorkspace ?? true)
+  const [saveVideoToWorkspace, setSaveVideoToWorkspace] = useState(() => props.scope.getSnapshot().value?.saveVideoToWorkspace ?? true)
+  const [workspaceFolder, setWorkspaceFolder] = useState(() => props.scope.getSnapshot().value?.workspaceFolder ?? 'dsh-image-gen')
+  const [showPill, setShowPill] = useState(() => props.scope.getSnapshot().value?.showProviderPill === true)
+  const initialTldrawLicenseKey = props.scope.getSnapshot().value?.tldrawLicenseKey ?? ''
+  const [tldrawLicenseKey, setTldrawLicenseKey] = useState(initialTldrawLicenseKey)
+  /** Last value the host accepted (or reported); used to tell drafts from persisted values. */
+  const persistedTldrawLicenseKey = useRef(initialTldrawLicenseKey)
+  /** Save currently in flight; blocks Enter+Blur from writing the same value twice. */
+  const pendingTldrawLicenseSave = useRef<string | null>(null)
   const [uiMessage, setUiMessage] = useState('')
   const [uiMessageIsError, setUiMessageIsError] = useState(false)
+  const [tldrawMessage, setTldrawMessage] = useState('')
+  const [tldrawMessageIsError, setTldrawMessageIsError] = useState(false)
   const [workspaceMessage, setWorkspaceMessage] = useState('')
   const [workspaceMessageIsError, setWorkspaceMessageIsError] = useState(false)
-  const [rows, setRows] = useState<ProviderRows>(() => rowsFromSettings(effectiveScope.getSnapshot().value))
+  const [rows, setRows] = useState<ProviderRows>(() => rowsFromSettings(props.scope.getSnapshot().value))
   // Last persisted derivation per row: a field is only re-adopted while the
   // draft still mirrors it, so unrelated snapshot changes (a proxy-only save)
   // never reset in-progress edits (#180 review).
   const persistedRows = useRef<Partial<Record<ProviderRowTarget, Partial<ProviderRowState>>>>({})
-  const [compatChannels, setCompatChannels] = useState<OpenAICompatChannel[]>(() => resolveOpenAICompatChannels(effectiveScope.getSnapshot().value ?? {}).slice(1))
+  const [compatChannels, setCompatChannels] = useState<OpenAICompatChannel[]>(() => resolveOpenAICompatChannels(props.scope.getSnapshot().value ?? {}).slice(1))
   // Bumped by host credential events so every badge re-checks without remounting.
   const [keyTick, setKeyTick] = useState(0)
   // Subscription login state per provider, read from the host login-status route.
@@ -995,15 +893,15 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   // polling until each lands as logged-in (or the loopback window expires), so
   // the badge flips without closing and reopening the settings card.
   const [subPending, setSubPending] = useState<Array<{ provider: SubscriptionProvider; startedAt: number }>>([])
+
   useEffect(() => {
-    const sync = (): void => { setSnapshot(effectiveScope.getSnapshot()) }
-    const unsubscribe = effectiveScope.subscribe(sync)
+    const sync = (): void => { setSnapshot(props.scope.getSnapshot()) }
+    const unsubscribe = props.scope.subscribe(sync)
     // The host may accept its first view between render and subscription.
     // Re-read after subscribing so the card cannot stay in a stale loading state.
     sync()
     return unsubscribe
-  }, [effectiveScope])
-  useEffect(() => entryVisibility.subscribe(() => setVisibilitySnapshot(entryVisibility.getSnapshot())), [])
+  }, [props.scope])
   useEffect(() => {
     if (!open || snapshot.mode === 'memory') return undefined
     const controller = new AbortController()
@@ -1142,7 +1040,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   const settingsMessage = state === 'ready' ? undefined : t(stateMessages[state])
   const saveSetting = async (field: string, value: unknown): Promise<void> => {
     if (settingsMessage !== undefined) throw new Error(settingsMessage)
-    await writeSetting(effectiveScope, field, value, t('settingsWriteRejected'))
+    await writeSetting(props.scope, field, value, t('settingsWriteRejected'))
   }
 
   const saveProviderProxy = async (provider: Provider): Promise<void> => {
@@ -1158,7 +1056,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     pendingProxySave.current = true
     setProviderProxyBusy(provider)
     try {
-      const current = effectiveScope.getSnapshot().value?.providerProxies ?? {}
+      const current = props.scope.getSnapshot().value?.providerProxies ?? {}
       const updated: ProviderProxySettings = { ...current, [provider]: { mode: draft.mode, ...(draft.mode === 'proxy' ? { url: draft.url.trim() } : {}) } }
       await saveSetting('providerProxies', updated)
       setProviderProxyDrafts(drafts => {
@@ -1194,8 +1092,15 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     setDefaultProvider(value?.provider ?? 'google')
     setCloudTimeoutSeconds((value?.cloudTimeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS) / 1000)
     setSaveToWorkspace(value?.saveToWorkspace ?? true)
+    setSaveVideoToWorkspace(value?.saveVideoToWorkspace ?? true)
     setWorkspaceFolder(value?.workspaceFolder ?? 'dsh-image-gen')
     setShowPill(value?.showProviderPill === true)
+    const hostTldrawLicenseKey = value?.tldrawLicenseKey ?? ''
+    const previousTldrawLicenseKey = persistedTldrawLicenseKey.current
+    persistedTldrawLicenseKey.current = hostTldrawLicenseKey
+    // Adopt host changes only while the draft still mirrors the last persisted
+    // value; an in-progress edit (or a newer save) must survive the snapshot.
+    setTldrawLicenseKey(current => current === previousTldrawLicenseKey ? hostTldrawLicenseKey : current)
     // Re-adopt persisted row fields only while the draft still mirrors the last
     // derivation; in-progress edits survive unrelated snapshot changes, while
     // untouched fields keep tracking the host. Runtime row state (status,
@@ -1220,8 +1125,8 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     persistedRows.current = persisted
   }, [snapshot])
 
-  const credentials = effectiveCredentials
-  const credentialsAvailable = effectiveCredentialsAvailable
+  const credentials = props.credentials
+  const credentialsAvailable = props.credentialsAvailable
   useEffect(() => {
     let active = true
     const targets: Array<{ key: ProviderRowTarget; keyRef: string }> = [
@@ -1284,6 +1189,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
           models: resolveOpenAICompatModels({ openaiCompatModel: row.model, openaiCompatModels: row.models }),
           supportsGif: row.supportsGif,
           editModel: row.editModel.trim(),
+          videoModel: row.videoModel.trim(),
           quality: row.generationQuality.trim(),
           qualityOptions: [...new Set(row.qualityOptionsText.split(',').map(value => value.trim()).filter(Boolean))],
           extraBody: parseExtraFields(row.generateExtraText, t('editExtraInvalid')),
@@ -1299,7 +1205,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
         setCompatChannels(nextChannels)
         if (row.keyInput.trim().length > 0) {
           if (!credentialsAvailable()) throw new Error(t('credentialsUnavailable'))
-           const response = await effectiveCredentials.set(channel.keyRef, row.keyInput.trim())
+          const response = await props.credentials.set(channel.keyRef, row.keyInput.trim())
           if (!response.ok) throw new Error(response.error?.message ?? t('saveKeyFailed'))
           updateRow(target, { keyInput: '', keyStatus: 'configured' })
         }
@@ -1333,6 +1239,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
           await saveSetting('openaiCompatModels', resolveOpenAICompatModels({ openaiCompatModel: row.model, openaiCompatModels: row.models }))
           await saveSetting('openaiCompatSupportsGif', row.supportsGif)
           await saveSetting('openaiCompatEditModel', row.editModel.trim())
+          await saveSetting('openaiCompatVideoModel', row.videoModel.trim())
           await saveSetting('openaiCompatEditFormat', row.editFormat)
           await saveSetting('openaiCompatEditExtra', editExtra)
           await saveSetting('openaiCompatSizes', sizeTable)
@@ -1350,7 +1257,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
           const keyRef = cloudCredentialRef(provider)
           if (keyRef === undefined) throw new Error(t('comfyuiNoKey'))
           if (!credentialsAvailable()) throw new Error(t('credentialsUnavailable'))
-           const response = await effectiveCredentials.set(keyRef, row.keyInput.trim())
+          const response = await props.credentials.set(keyRef, row.keyInput.trim())
           if (!response.ok) throw new Error(response.error?.message ?? t('saveKeyFailed'))
           updateRow(target, { keyInput: '', keyStatus: 'configured' })
         }
@@ -1426,9 +1333,9 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     if (isSubscriptionProvider(provider)) return undefined
     const address = row.baseURL.trim()
     if (address.length === 0) return t('endpointRequired')
-    const savedAddress = channel === undefined ? baseURLOf(provider, effectiveScope.getSnapshot().value) : channel.baseURL
+    const savedAddress = channel === undefined ? baseURLOf(provider, props.scope.getSnapshot().value) : channel.baseURL
     if (address !== savedAddress.trim()) return t('saveEndpointFirst')
-    if (provider === 'google' && row.googleNative !== (effectiveScope.getSnapshot().value?.googleNative === true)) return t('saveGoogleProtocolFirst')
+    if (provider === 'google' && row.googleNative !== (props.scope.getSnapshot().value?.googleNative === true)) return t('saveGoogleProtocolFirst')
     return undefined
   }
 
@@ -1502,13 +1409,13 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     const target = channel === undefined ? provider : compatChannelRowKey(channel.id)
     const keyRef = channel === undefined ? cloudCredentialRef(provider) : channel.keyRef
     if (keyRef === undefined) return
-    if (typeof effectiveCredentials.unset !== 'function') {
+    if (typeof props.credentials.unset !== 'function') {
       updateRow(target, { message: t('clearKeyUnsupported'), messageIsError: true })
       return
     }
     updateRow(target, { saving: true, message: '', messageIsError: false })
     try {
-      const response = await effectiveCredentials.unset(keyRef)
+      const response = await props.credentials.unset(keyRef)
       if (!response.ok) throw new Error(response.error?.message ?? t('clearKeyFailed'))
       updateRow(target, { keyStatus: 'missing', keyInput: '', testResult: undefined, message: t('keyCleared'), messageIsError: false })
     } catch (cause) {
@@ -1603,11 +1510,12 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   }
 
   /** Workspace checkbox persists immediately, like every other toggle on this card. */
-  const toggleSaveToWorkspace = (next: boolean): void => {
-    setSaveToWorkspace(next)
+  const toggleSaveToWorkspace = (field: 'saveToWorkspace' | 'saveVideoToWorkspace', next: boolean): void => {
+    const setEnabled = field === 'saveToWorkspace' ? setSaveToWorkspace : setSaveVideoToWorkspace
+    setEnabled(next)
     setWorkspaceMessage(''); setWorkspaceMessageIsError(false)
-    void saveSetting('saveToWorkspace', next).catch((cause: unknown) => {
-      setSaveToWorkspace(snapshot.value?.saveToWorkspace ?? true)
+    void saveSetting(field, next).catch((cause: unknown) => {
+      setEnabled(snapshot.value?.[field] ?? true)
       setWorkspaceMessage(cause instanceof Error ? cause.message : String(cause))
       setWorkspaceMessageIsError(true)
     })
@@ -1638,12 +1546,34 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     })
   }
 
-  const toggleEntryVisibility = (key: EntryVisibilityKey, next: boolean): void => {
-    setUiMessage(''); setUiMessageIsError(false)
-    if (!entryVisibility.set(key, next)) {
-      setUiMessage(t('settingsWriteRejected'))
-      setUiMessageIsError(true)
+  /** tldraw license key persists on Enter or blur; empty removes the override. */
+  const commitTldrawLicenseKey = (): void => {
+    const submitted = tldrawLicenseKey
+    const next = submitted.trim()
+    if (next === persistedTldrawLicenseKey.current && pendingTldrawLicenseSave.current === null) {
+      setTldrawLicenseKey(current => current === submitted ? next : current)
+      return
     }
+    // Enter fires before blur for the same edit; one write per value at a time.
+    if (pendingTldrawLicenseSave.current === next) return
+    pendingTldrawLicenseSave.current = next
+    setTldrawMessage(''); setTldrawMessageIsError(false)
+    void saveSetting('tldrawLicenseKey', next).then(() => {
+      // A newer edit or save superseded this request; leave its draft alone.
+      if (pendingTldrawLicenseSave.current !== next) return
+      pendingTldrawLicenseSave.current = null
+      persistedTldrawLicenseKey.current = next
+      // Only normalize the draft this request was sent for; newer input wins.
+      setTldrawLicenseKey(current => current === submitted ? next : current)
+      setTldrawMessage(t('saved'))
+    }).catch((cause: unknown) => {
+      if (pendingTldrawLicenseSave.current !== next) return
+      pendingTldrawLicenseSave.current = null
+      // Roll back only an untouched draft; edits made after the request survive.
+      setTldrawLicenseKey(current => current === submitted ? persistedTldrawLicenseKey.current : current)
+      setTldrawMessage(cause instanceof Error ? cause.message : String(cause))
+      setTldrawMessageIsError(true)
+    })
   }
 
   const renderCloudBody = (provider: CloudImageProvider, channel?: OpenAICompatChannel) => {
@@ -1783,6 +1713,13 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
           ) : null}
           {provider === 'openai-compat' ? (
             <label className="dsh-ig-field">
+              <span className="dsh-ig-label">{t('videoModel')}</span>
+              <input className="dsh-ig-input" value={row.videoModel} onChange={event => update({ videoModel: event.target.value })} disabled={!settingsWritable} />
+              <span className="dsh-ig-hint">{t('videoModelHint')}</span>
+            </label>
+          ) : null}
+          {provider === 'openai-compat' ? (
+            <label className="dsh-ig-field">
               <span className="dsh-ig-label">{t('editModel')}</span>
               <input className="dsh-ig-input" value={row.editModel} onChange={event => { update({ editModel: event.target.value }) }} list={modelListId} disabled={!settingsWritable} />
               <span className="dsh-ig-hint">{t('editModelHint')}</span>
@@ -1802,9 +1739,8 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
                 <option value="jsonImageUrlArray">{t('editFormatJsonImageUrlArray')}</option>
                 <option value="formReferenceImages">{t('editFormatFormReferenceImages')}</option>
                 <option value="siliconflowJson">{t('editFormatSiliconFlow')}</option>
-                <option value="openrouterJson">{t('editFormatOpenRouter')}</option>
               </select>
-              <span className="dsh-ig-hint">{t(editFormat === 'siliconflowJson' ? 'editFormatSiliconFlowHint' : editFormat === 'modelscopeAsync' ? 'editFormatModelScopeHint' : editFormat === 'openrouterJson' ? 'editFormatOpenRouterHint' : 'editFormatHint')}</span>
+              <span className="dsh-ig-hint">{t(editFormat === 'siliconflowJson' ? 'editFormatSiliconFlowHint' : editFormat === 'modelscopeAsync' ? 'editFormatModelScopeHint' : 'editFormatHint')}</span>
             </label>
           ) : null}
           {provider === 'seedream' ? (
@@ -1875,7 +1811,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
               </label>
             </>
           ) : null}
-          {provider === 'openai-compat' && (editFormat === 'jsonImageUrlArray' || editFormat === 'qwenJson' || editFormat === 'siliconflowJson' || editFormat === 'modelscopeAsync' || editFormat === 'openrouterJson') ? (
+          {provider === 'openai-compat' && (editFormat === 'jsonImageUrlArray' || editFormat === 'qwenJson' || editFormat === 'siliconflowJson' || editFormat === 'modelscopeAsync') ? (
             <>
             {editFormat === 'jsonImageUrlArray' ? (
             <label className="dsh-ig-field">
@@ -2114,18 +2050,15 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
               <span className="dsh-ig-label">{label}</span>
               {proxyFilter === 'all' ? <span className={`dsh-ig-badge ${readiness === 'configured' ? 'dsh-ig-badge-ok' : 'dsh-ig-badge-neutral'}`}>{readiness === 'unknown' ? t('badgeUnknown') : proxyFilterLabels[readiness]}</span> : null}
             </div>
-             <div className="dsh-ig-proxy-controls">
-               <div className="dsh-ig-proxy-mode-save">
-                  <div className="dsh-ig-proxy-mode-group" role="radiogroup" aria-label={`${label} — ${t('providerProxyMode')}`}>
-                    {(['inherit', 'direct', 'proxy'] as const).map(mode => <label key={mode} className={`dsh-ig-proxy-mode-option${draft.mode === mode ? ' is-active' : ''}`}>
-                      <input type="radio" name={`provider-proxy-${provider}`} value={mode} checked={draft.mode === mode} onChange={() => change({ mode })} disabled={disabled} />
-                      <span>{t(mode === 'inherit' ? 'proxyInherit' : mode === 'direct' ? 'proxyDirect' : 'proxyMode')}</span>
-                    </label>)}
-                  </div>
-                </div>
-                {draft.mode === 'proxy' ? <input className="dsh-ig-input dsh-ig-proxy-url" type="url" aria-label={`${label} — ${t('proxyURL')}`} placeholder="http://127.0.0.1:7890" value={draft.url} onChange={event => change({ url: event.target.value })} disabled={disabled} required /> : null}
-                <button className="dsh-ig-btn-secondary dsh-ig-proxy-save" type="submit" disabled={disabled || !dirty}>{providerProxyBusy === provider ? t('saving') : t('save')}</button>
-              </div>
+            <div className="dsh-ig-proxy-controls">
+              <select className="dsh-ig-input dsh-ig-proxy-mode" aria-label={`${label} — ${t('providerProxyMode')}`} value={draft.mode} onChange={event => change({ mode: event.target.value as ProviderProxyMode })} disabled={disabled}>
+                <option value="inherit">{t('proxyInherit')}</option>
+                <option value="direct">{t('proxyDirect')}</option>
+                <option value="proxy">{t('proxyMode')}</option>
+              </select>
+              {draft.mode === 'proxy' ? <input className="dsh-ig-input dsh-ig-proxy-url" type="url" aria-label={`${label} — ${t('proxyURL')}`} placeholder="http://127.0.0.1:7890" value={draft.url} onChange={event => change({ url: event.target.value })} disabled={disabled} required /> : null}
+              <button className="dsh-ig-btn-secondary" type="submit" disabled={disabled || !dirty}>{providerProxyBusy === provider ? t('saving') : t('save')}</button>
+            </div>
             {message?.text ? <p className={`dsh-ig-status dsh-ig-proxy-status${message.error ? ' dsh-ig-status-error' : ''}`} role="status">{message.text}</p> : null}
           </form>
         })}
@@ -2155,35 +2088,16 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   }
 
   return (
-    <div className="dsh-ig-card dsh-ig-settings-card">
-      {props.view === undefined ? <div className="dsh-ig-settings-hero">
-        <button type="button" className="dsh-ig-settings-back" onClick={() => props.onBack?.()}>
-          <ArrowLeft size={16}/><span>{t('settingsBack')}</span>
-        </button>
-        <div className="dsh-ig-settings-title-row">
-          <span className="dsh-ig-settings-title-icon"><Sparkles size={18}/></span>
-          <span className="dsh-ig-head-text">
-            <span className="dsh-ig-title">{t('title')}</span>
-            <span className="dsh-ig-desc">{t('settingsPageHint')}</span>
-          </span>
-        </div>
-      </div> : null}
-      <nav className="dsh-ig-settings-nav" role="tablist" aria-label={lang === 'en' ? 'Settings sections' : '设置分区'}>
-        {([
-          ['general', Settings2, 'settingsGeneral'],
-          ['providers', KeyRound, 'settingsProviders'],
-          ['interface', Sparkles, 'settingsInterface'],
-          ['advanced', SlidersHorizontal, 'settingsAdvanced'],
-        ] as const).map(([section, Icon, label]) => <button key={section} type="button" role="tab" aria-selected={settingsSection === section}
-          className={`dsh-ig-settings-nav-btn${settingsSection === section ? ' is-active' : ''}`} onClick={() => setSettingsSection(section)}>
-          <Icon size={15}/><span>{t(label)}</span>
-        </button>)}
-      </nav>
+    <li className="dsh-ig-card">
+      <div className="dsh-ig-head">
+        <span className="dsh-ig-head-text">
+          <span className="dsh-ig-title">{t('title')}</span>
+          <span className="dsh-ig-desc">{t('description')}</span>
+        </span>
+      </div>
       <div className="dsh-ig-body">
-           {settingsMessage !== undefined ? <p className="dsh-ig-status dsh-ig-status-readonly" role="note">{settingsMessage}</p> : null}
-            <section className="dsh-ig-settings-page dsh-ig-settings-page-general" hidden={settingsSection !== 'general'}>
-            <div className="dsh-ig-settings-page-heading"><h2>{t('settingsGeneral')}</h2></div>
-            <div className="dsh-ig-field">
+          {settingsMessage !== undefined ? <p className="dsh-ig-status dsh-ig-status-readonly" role="note">{settingsMessage}</p> : null}
+          <div className="dsh-ig-field">
             <span className="dsh-ig-label">{t('defaultProvider')}</span>
             <div className="dsh-ig-radios" role="radiogroup" aria-label={t('defaultProvider')}>
               {IMAGE_PROVIDERS.map(provider => (
@@ -2213,107 +2127,106 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
               onKeyDown={event => { if (event.key === 'Enter') commitCloudTimeout() }}
               required disabled={!settingsWritable}
             />
-             <span className="dsh-ig-hint">{t('cloudTimeoutHint')}</span>
-              {cloudTimeoutMessage.length > 0 ? <span className="dsh-ig-status dsh-ig-status-error" role="status">{cloudTimeoutMessage}</span> : null}
-            </label>
-            <div className="dsh-ig-settings-page-heading dsh-ig-settings-subheading"><h2>{t('workspaceSection')}</h2></div>
-            <div className="dsh-ig-section dsh-ig-settings-inline-section">
-              <div className="dsh-ig-field">
-                <label className="dsh-ig-check-row">
-                  <input type="checkbox" checked={saveToWorkspace} onChange={event => { toggleSaveToWorkspace(event.target.checked) }} disabled={!settingsWritable} />
-                  <span className="dsh-ig-label">{t('saveToWorkspace')}</span>
-                </label>
-                <span className="dsh-ig-hint">{t('saveToWorkspaceHint')}</span>
-              </div>
-              {saveToWorkspace ? (
-                <label className="dsh-ig-field">
-                  <span className="dsh-ig-label">{t('folder')}</span>
-                  <input
-                    className="dsh-ig-input"
-                    value={workspaceFolder}
-                    onChange={event => { setWorkspaceFolder(event.target.value) }}
-                    onBlur={() => { commitWorkspaceFolder() }}
-                    onKeyDown={event => { if (event.key === 'Enter') commitWorkspaceFolder() }}
-                    placeholder="dsh-image-gen"
-                    disabled={!settingsWritable}
-                  />
-                  <span className="dsh-ig-hint">{t('folderHint')}</span>
-                </label>
-              ) : null}
-              {workspaceMessage.length > 0 ? <p className={`dsh-ig-status${workspaceMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{workspaceMessage}</p> : null}
-            </div>
-            </section>
-           <section className="dsh-ig-settings-page" hidden={settingsSection !== 'providers'}>
-            <div className="dsh-ig-settings-page-heading"><h2>{t('settingsProviders')}</h2></div>
-            <div className="dsh-ig-providers">
+            <span className="dsh-ig-hint">{t('cloudTimeoutHint')}</span>
+            {cloudTimeoutMessage.length > 0 ? <span className="dsh-ig-status dsh-ig-status-error" role="status">{cloudTimeoutMessage}</span> : null}
+          </label>
+          <div className="dsh-ig-providers">
             {IMAGE_PROVIDERS.flatMap(provider => [
               renderProviderRow(provider),
               ...(provider === 'openai-compat' ? compatChannels.map(channel => renderCompatChannelRow(channel)) : []),
-             ])}
-           </div>
-           </section>
-           <section className="dsh-ig-settings-page" hidden={settingsSection !== 'interface'}>
-            <div className="dsh-ig-settings-page-heading"><h2>{t('settingsInterface')}</h2></div>
-            <div className="dsh-ig-section">
+            ])}
+          </div>
+          <div className="dsh-ig-section">
+            <span className="dsh-ig-section-title">{t('workspaceSection')}</span>
+            <div className="dsh-ig-field">
+              <label className="dsh-ig-check-row">
+                <input type="checkbox" checked={saveToWorkspace} onChange={event => { toggleSaveToWorkspace('saveToWorkspace', event.target.checked) }} disabled={!settingsWritable} />
+                <span className="dsh-ig-label">{t('saveToWorkspace')}</span>
+              </label>
+              <span className="dsh-ig-hint">{t('saveToWorkspaceHint')}</span>
+            </div>
+            <div className="dsh-ig-field">
+              <label className="dsh-ig-check-row">
+                <input type="checkbox" checked={saveVideoToWorkspace} onChange={event => { toggleSaveToWorkspace('saveVideoToWorkspace', event.target.checked) }} disabled={!settingsWritable} />
+                <span className="dsh-ig-label">{t('saveVideoToWorkspace')}</span>
+              </label>
+              <span className="dsh-ig-hint">{t('saveVideoToWorkspaceHint')}</span>
+            </div>
+            {saveToWorkspace || saveVideoToWorkspace ? (
+              <label className="dsh-ig-field">
+                <span className="dsh-ig-label">{t('folder')}</span>
+                <input
+                  className="dsh-ig-input"
+                  value={workspaceFolder}
+                  onChange={event => { setWorkspaceFolder(event.target.value) }}
+                  onBlur={() => { commitWorkspaceFolder() }}
+                  onKeyDown={event => { if (event.key === 'Enter') commitWorkspaceFolder() }}
+                  placeholder="dsh-image-gen"
+                  disabled={!settingsWritable}
+                />
+                <span className="dsh-ig-hint">{t('folderHint')}</span>
+              </label>
+            ) : null}
+            {workspaceMessage.length > 0 ? <p className={`dsh-ig-status${workspaceMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{workspaceMessage}</p> : null}
+          </div>
+          <div className="dsh-ig-section">
             <span className="dsh-ig-section-title">{t('uiSection')}</span>
             <div className="dsh-ig-field">
               <label className="dsh-ig-check-row">
-                <input type="checkbox" checked={showConversationGallery} onChange={event => toggleEntryVisibility('showConversationGallery', event.target.checked)} />
-                <span className="dsh-ig-label">{t('showConversationGallery')}</span>
-              </label>
-              <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
-            </div>
-            <div className="dsh-ig-field">
-              <label className="dsh-ig-check-row">
-                <input type="checkbox" checked={showConversationStudio} onChange={event => toggleEntryVisibility('showConversationStudio', event.target.checked)} />
-                <span className="dsh-ig-label">{t('showConversationStudio')}</span>
-              </label>
-              <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
-            </div>
-            <div className="dsh-ig-field">
-              <label className="dsh-ig-check-row">
-                <input type="checkbox" checked={showConversationInspiration} onChange={event => toggleEntryVisibility('showConversationInspiration', event.target.checked)} />
-                <span className="dsh-ig-label">{t('showConversationInspiration')}</span>
-              </label>
-              <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
-            </div>
-            <div className="dsh-ig-field">
-              <label className="dsh-ig-check-row">
-                <input type="checkbox" checked={showConversationFavorites} onChange={event => toggleEntryVisibility('showConversationFavorites', event.target.checked)} />
-                <span className="dsh-ig-label">{t('showConversationFavorites')}</span>
-              </label>
-              <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
-            </div>
-            <div className="dsh-ig-field">
-              <label className="dsh-ig-check-row">
-                <input type="checkbox" checked={showGallerySidebar} onChange={event => toggleEntryVisibility('showGallerySidebar', event.target.checked)} />
-                <span className="dsh-ig-label">{t('showGallerySidebar')}</span>
-              </label>
-              <span className="dsh-ig-hint">{t('showGallerySidebarHint')}</span>
-            </div>
-            <div className="dsh-ig-field">
-              <label className="dsh-ig-check-row">
-                <input type="checkbox" checked={showRightSidebarStudio} onChange={event => toggleEntryVisibility('showRightSidebarStudio', event.target.checked)} />
-                <span className="dsh-ig-label">{t('showRightSidebarStudio')}</span>
-              </label>
-              <span className="dsh-ig-hint">{t('showRightSidebarStudioHint')}</span>
-            </div>
-            <div className="dsh-ig-field">
-              <label className="dsh-ig-check-row">
-                <input type="checkbox" checked={showPill} onChange={event => toggleShowPill(event.target.checked)} disabled={!settingsWritable} />
+                <input
+                  type="checkbox"
+                  checked={showPill}
+                  onChange={event => { toggleShowPill(event.target.checked) }}
+                  disabled={!settingsWritable}
+                />
                 <span className="dsh-ig-label">{t('showPill')}</span>
               </label>
               <span className="dsh-ig-hint">{t('showPillHint')}</span>
+              {uiMessage.length > 0 ? <p className={`dsh-ig-status${uiMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{uiMessage}</p> : null}
             </div>
-             {uiMessage.length > 0 ? <p className={`dsh-ig-status${uiMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{uiMessage}</p> : null}
-           </div>
-           </section>
-           <section className="dsh-ig-settings-page" hidden={settingsSection !== 'advanced'}>
-             <div className="dsh-ig-settings-page-heading"><h2>{t('settingsAdvanced')}</h2></div>
-             {renderProxyPanel()}
-           </section>
-         </div>
-    </div>
+          </div>
+          <div className="dsh-ig-providers">
+            <div className="dsh-ig-provider-row">
+              <div className="dsh-ig-provider-head-row">
+                <button type="button" className="dsh-ig-provider-head" data-advanced-disclosure="" aria-expanded={advancedExpanded} aria-controls={advancedPanelId} onClick={() => setAdvancedExpanded(current => !current)}>
+                  <span className="dsh-ig-provider-name">{t('advancedSection')}</span>
+                  <span className={`dsh-ig-provider-chevron${advancedExpanded ? ' dsh-ig-provider-chevron-open' : ''}`} aria-hidden="true">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4"/></svg>
+                  </span>
+                </button>
+              </div>
+              <div id={advancedPanelId} hidden={!advancedExpanded} className="dsh-ig-provider-body">
+                {advancedExpanded ? <>
+                  {renderProxyPanel()}
+                  <div className="dsh-ig-proxy-panel-head">
+                    <span className="dsh-ig-section-title">{t('tldrawSection')}</span>
+                  </div>
+                  <label className="dsh-ig-field">
+                    <span className="dsh-ig-label">{t('tldrawLicenseKey')}</span>
+                    <input
+                      className="dsh-ig-input"
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={tldrawLicenseKey}
+                      onChange={event => { setTldrawLicenseKey(event.target.value) }}
+                      onBlur={() => { commitTldrawLicenseKey() }}
+                      onKeyDown={event => { if (event.key === 'Enter') commitTldrawLicenseKey() }}
+                      placeholder="tldraw-..."
+                      disabled={!settingsWritable}
+                    />
+                    <span className="dsh-ig-hint">
+                      {t('tldrawLicenseHint')}{' '}
+                      <a className="dsh-ig-link" href="https://tldraw.dev/get-a-license/trial" target="_blank" rel="noopener noreferrer">{t('getTldrawLicense')}</a>
+                    </span>
+                    {tldrawMessage.length > 0 ? <p className={`dsh-ig-status${tldrawMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{tldrawMessage}</p> : null}
+                  </label>
+                </> : null}
+              </div>
+            </div>
+          </div>
+        </div>
+    </li>
   )
 }
 

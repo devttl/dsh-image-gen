@@ -137,8 +137,15 @@
     "@types/react-dom": "~19.3.0",
     "fabric": "7.4.0",
     "lucide-react": "^1.38.0",
+<<<<<<< HEAD
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+=======
+    "mediabunny": "1.66.8",
+    "react": "^18.2.0",
+    "react-dom": "18.3.1",
+    "tldraw": "5.3.0",
+>>>>>>> 962b56d (feat: add video studio, unified media library and automatic multi-shot MP4 assembly)
     "tsdown": "^0.22.2",
     "typescript": "^6.0.3",
     "unrun": "^0.3.1",
