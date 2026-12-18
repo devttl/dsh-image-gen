@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Editor } from 'tldraw'
+import type { CanvasEditor } from '../src/client/tl/fabric-editor.js'
 import { CANVAS_SYNC_HEARTBEAT_MS, startCanvasSync } from '../src/client/tl/canvas-sync.js'
 import { CANVAS_STATE_ROUTE } from '../src/shared.js'
 
@@ -38,7 +38,7 @@ function fixture(count: number, selectedCount = count) {
     return Response.json({ attachment: { attachmentId: `sha256:${uploads}`, mediaType: 'image/png', bytes: 3, width: 1024, height: 1024 } })
   })
   vi.stubGlobal('fetch', fetchMock)
-  return { editor: editor as unknown as Editor, exportImage: editor.toImageDataUrl, pushes, heartbeats, heartbeatState, fetchMock, change: () => listener({ changes: { added: {}, removed: {}, updated: { shape: [{ typeName: 'shape' }, { typeName: 'shape' }] } } }) }
+  return { editor: editor as unknown as CanvasEditor, exportImage: editor.toImageDataUrl, pushes, heartbeats, heartbeatState, fetchMock, change: () => listener({ changes: { added: {}, removed: {}, updated: { shape: [{ typeName: 'shape' }, { typeName: 'shape' }] } } }) }
 }
 
 function browserEventTargets() {

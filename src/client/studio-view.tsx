@@ -42,7 +42,6 @@ import { buildComparisonTargets, comparisonOptionUnion, comparisonOutputOptions,
 import { WatermarkControl } from './watermark-control.js'
 import { clearStudioTlCanvases, StudioTlCanvas } from './tl/studio-tl-canvas.js'
 import type { CanvasEraseTarget } from './tl/canvas-erase.js'
-import { StudioCanvasGate, studioCanvasLicenseState } from './tl/studio-canvas-gate.js'
 import { pushTlLandings } from './tl/tl-canvas-bridge.js'
 import { GalleryCanvasButton } from './tl/gallery-canvas-button.js'
 import { startGalleryImageDrag } from './tl/gallery-image-transfer.js'
@@ -200,7 +199,7 @@ export const StudioView: FC<{
   initialReference?: File | undefined
   /**
    * Canvas surface opened first: 'preview' (single-image viewer, the default)
-   * or 'infinite' (the tldraw editor). The right-sidebar variant opens the
+   * or 'infinite' (the Fabric.js editor). The right-sidebar variant opens the
    * infinite canvas directly - mirroring chat-generated images while the
    * native conversation runs beside it is the point of the split.
    */
@@ -222,9 +221,6 @@ export const StudioView: FC<{
   const [config, setConfig] = useState<StudioConfigResponse | null>(null)
   const [configLoading, setConfigLoading] = useState(true)
   const [configError, setConfigError] = useState<string | null>(null)
-  const [initialConfigSettled, setInitialConfigSettled] = useState(false)
-  // Retrying config must not unmount an open editor before its last edit is persisted.
-  const canvasLicenseState = studioCanvasLicenseState(config, !initialConfigSettled)
   const [items, setItems] = useState<GalleryItem[]>([])
   /** Which rail tab is showing: generation history or the favorites rail. */
   const [railTab, setRailTab] = useState<'recent' | 'favorites'>('recent')
@@ -343,7 +339,7 @@ export const StudioView: FC<{
   const hasDraggedRef = useRef(false)
 
   // Canvas surface: 'preview' keeps the single-image viewer (fake canvas),
-  // 'infinite' mounts the tldraw editor. Defaults to 'preview' so existing
+  // 'infinite' mounts the Fabric.js editor. Defaults to 'preview' so existing
   // behaviour is untouched until the toggle is clicked; a caller may open the
   // infinite canvas directly (the right-sidebar studio variant does).
   const [canvasSurface, setCanvasSurface] = useState<'preview' | 'infinite'>(initialCanvasSurface ?? 'preview')
@@ -561,7 +557,6 @@ export const StudioView: FC<{
       if (!silent && !signal?.aborted) setConfigError(messageOf(fetchError))
     } finally {
       if (!silent && !signal?.aborted) {
-        setInitialConfigSettled(true)
         setConfigLoading(false)
       }
     }
@@ -1950,9 +1945,7 @@ export const StudioView: FC<{
             </div>
           )}
           {canvasSurface === 'infinite' ? (
-            <StudioCanvasGate state={canvasLicenseState} loadingLabel={t('canvasLoading')}>
-              <StudioTlCanvas lang={lang} licenseKey={config?.tldrawLicenseKey} editTarget={canvasEraseTarget} />
-            </StudioCanvasGate>
+            <StudioTlCanvas lang={lang} editTarget={canvasEraseTarget} />
           ) : (
           <div
             className={`dsh-ig-canvas ${isDragging ? 'is-dragging' : ''}`}

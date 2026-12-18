@@ -1,5 +1,5 @@
 /**
- * Live canvas-state sync from one tldraw surface to the host mirror.
+ * Live canvas-state sync from one Fabric canvas surface to the host mirror.
  *
  * The conversation agent runs in the host process and cannot see the browser
  * canvas, so this module is the canvas's voice: it watches the editor store,
@@ -14,7 +14,7 @@
  * change retries. Duplicate snapshots (e.g. camera pans that change nothing
  * in the summary) never hit the network.
  */
-import type { Editor, TLShape } from 'tldraw'
+import type { CanvasEditor, CanvasShape } from './fabric-editor.js'
 import { CANVAS_MAX_NODES, CANVAS_MAX_PROMPT_CHARS, CANVAS_MAX_SELECTION_ITEMS, CANVAS_MAX_SELECTION_KINDS, CANVAS_STATE_ROUTE, type CanvasNodeKind, type CanvasNodeSummary, type CanvasStatePush } from '../../shared.js'
 import { exportSelectionPreview, readCanvasImageLimit, syncCanvasOriginal, type CanvasOriginalCacheEntry } from './canvas-selection.js'
 
@@ -26,7 +26,7 @@ const SELECTION_EXPORT_DELAY_MS = 1200
 export const CANVAS_SYNC_HEARTBEAT_MS = 15_000
 const MAX_TEXT_CHARS = 96
 
-/** Map a tldraw shape type onto the coarse model-facing node kind. */
+/** Map a canvas object type onto the coarse model-facing node kind. */
 function kindOf(shapeType: string): CanvasNodeKind {
   switch (shapeType) {
     case 'image': return 'image'
@@ -68,7 +68,7 @@ function previewOf(text: string | undefined): string | undefined {
  * the selection identity list, so a selected node reads exactly like its
  * canvas node twin (same name, attachment id, dimensions).
  */
-function describeShape(editor: Editor, shape: TLShape): CanvasNodeSummary {
+function describeShape(editor: CanvasEditor, shape: CanvasShape): CanvasNodeSummary {
   const node: CanvasNodeSummary = { kind: kindOf(shape.type) }
   if (shape.type === 'image') {
     const meta = shape.meta as { galleryId?: unknown; attachmentId?: unknown; name?: unknown; prompt?: unknown; provider?: unknown; model?: unknown } | undefined
@@ -100,7 +100,7 @@ function describeShape(editor: Editor, shape: TLShape): CanvasNodeSummary {
   } else if (shape.type === 'text' || shape.type === 'note') {
     const preview = previewOf(richTextPreview(shape.props.richText))
     if (preview !== undefined) node.text = preview
-    // TLTextShapeProps has no `h`: tldraw auto-sizes text height from content.
+    // Text object height is derived from its rendered content.
     if (shape.type === 'text') node.width = Math.round(shape.props.w)
   } else if (shape.type === 'geo') {
     node.name = String(shape.props.geo)
@@ -125,7 +125,7 @@ interface CanvasSummary {
   selectionKey: string
 }
 
-function summarize(editor: Editor): CanvasSummary {
+function summarize(editor: CanvasEditor): CanvasSummary {
   const shapes = editor.getCurrentPageShapes()
   const nodes: CanvasNodeSummary[] = []
   for (const shape of shapes.slice(0, CANVAS_MAX_NODES)) {
@@ -155,7 +155,7 @@ function summarize(editor: Editor): CanvasSummary {
  * selection is empty. Both the hot listener path and `summarize()` call this
  * one function, so the two can never disagree on "did the selection change".
  */
-function selectionKeyOf(editor: Editor): string {
+function selectionKeyOf(editor: CanvasEditor): string {
   const ids = editor.getSelectedShapeIds().map(String).sort().join('|')
   return ids.length === 0 ? 'none' : ids
 }
@@ -172,7 +172,7 @@ export interface CanvasSyncStatus {
 
 export type CanvasSyncHandle = (() => void) & { retry(): void }
 
-export function startCanvasSync(editor: Editor, onStatus: (status: CanvasSyncStatus) => void = () => {}): CanvasSyncHandle {
+export function startCanvasSync(editor: CanvasEditor, onStatus: (status: CanvasSyncStatus) => void = () => {}): CanvasSyncHandle {
   // A fresh sync instance (including after clear) must not reuse sequence ids.
   const clientInstance = `${String(editor.id).slice(0, 36)}-${Math.random().toString(36).slice(2, 10)}`
   let disposed = false

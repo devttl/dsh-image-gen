@@ -434,11 +434,11 @@ describe('Config Schema validation', () => {
     expect(unwrap(enabled).showProviderPill).toBe(true)
   })
 
-  it('exposes the optional tldraw license key as a live settings field', () => {
-    expect(unwrap(Config({})).tldrawLicenseKey).toBe('')
-    const configured = Config({ tldrawLicenseKey: 'tldraw-abc123' })
-    expect(configured.tldrawLicenseKey).toHaveProperty('get')
-    expect(unwrap(configured).tldrawLicenseKey).toBe('tldraw-abc123')
+  it('loads legacy canvas license configuration without exposing a live setting', () => {
+    expect(unwrap(Config({}))).not.toHaveProperty('tldrawLicenseKey')
+    const configured = unwrap(Config({ provider: 'google', tldrawLicenseKey: 'legacy-key' }))
+    expect(configured.provider).toBe('google')
+    expect(resolveProvider(configured)).toMatchObject({ provider: 'google', model: DEFAULT_GOOGLE_MODEL })
   })
 
   it('validates provider: dashscope without rejection', () => {

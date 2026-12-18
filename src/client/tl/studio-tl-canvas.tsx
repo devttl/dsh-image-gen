@@ -1,423 +1,249 @@
-import { memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type FC } from 'react'
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FC } from 'react'
+import { ArrowDownToLine, ArrowRight, Circle, FilePlus2, Hand, MousePointer2, Pencil, Redo2, RectangleHorizontal, Shapes, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import {
-  DefaultStylePanel,
-  DefaultToolbar,
-  Tldraw,
-  createShapeId,
-  type Editor,
-  type TLAssetId,
-  type TLCreateShapePartial,
-  type TLImageAsset,
-  type TLImageShape,
-  type TLPageId,
-  type TLShapeId,
-} from 'tldraw'
 import { blobToDataUrl } from '../browser-image-utils.js'
 import { clearAttachmentCache, fetchAttachmentBlob } from '../image-cache.js'
 import { CANVAS_MAX_PROMPT_CHARS } from '../../shared.js'
-import { applyBrandTheme, syncTldrawThemeWithHost } from './tl-brand-theme.js'
 import { startCanvasSync, type CanvasSyncStatus } from './canvas-sync.js'
 import { clearTlLandings, getTlLandingGeneration, registerTlLandingConsumer, type TlLandingItem } from './tl-canvas-bridge.js'
 import { GALLERY_IMAGE_MIME, readGalleryImageDrop } from './gallery-image-transfer.js'
 import { CanvasEraseInFront, CanvasEraseTargetContext, notifyCanvasEraseClear, type CanvasEraseTarget } from './canvas-erase.js'
-import { CanvasSelectionForegroundOverlayUtil } from './canvas-selection-overlay.js'
-
-/**
- * Infinite canvas surface for the Studio workbench, backed by tldraw.
- *
- * Both surfaces share one locally persisted document. The landing queue is
- * consumed once; tldraw owns subsequent edits, deletion, undo and persistence.
- */
+import { CanvasEditor, CanvasEditorProvider, createShapeId, type CanvasAsset, type CanvasImageShape, type CanvasShape } from './fabric-editor.js'
 
 const MAX_DISPLAY_SIDE = 380
 const GRID_GAP = 40
 const GRID_COLS = 3
-
 const mountedCanvases = new Set<() => void>()
-const mountedEditors = new Set<Editor>()
+const mountedEditors = new Set<CanvasEditor>()
 
-/** Reset canvas-owned data only. Gallery records and host attachments are untouched. */
 export function clearStudioTlCanvases(): boolean {
-  if (mountedCanvases.size === 0) return false
+  if (!mountedCanvases.size) return false
   clearTlLandings()
   for (const clear of mountedCanvases) clear()
   clearAttachmentCache()
   return true
 }
-
-/**
- * Cancel in-editor selection on every mounted canvas, keeping shapes and sync
- * untouched. Selection is interaction state tied to the surface: leaving the
- * studio page cancels it so a stale selection can neither resurface on return
- * nor linger in the host mirror.
- */
 export function deselectStudioTlCanvases(): boolean {
-  if (mountedEditors.size === 0) return false
+  if (!mountedEditors.size) return false
   for (const editor of mountedEditors) editor.run(() => editor.selectNone())
   return true
 }
-
-/**
- * Dock the stock toolbar vertically along the left edge (Figma-style) instead
- * of tldraw's signature bottom-center pill. It is still the same
- * DefaultToolbar with the same tools and overflow handling — only the
- * orientation changes, which is what makes the whole composition read as our
- * own surface rather than stock tldraw. TL_THEME_CSS offsets it from the
- * screen edge like the other floating cards.
- */
-const StudioToolbar = () => <DefaultToolbar orientation="vertical" />
-
-const StudioStylePanel: FC = () => {
-  const { sessionActive } = useContext(CanvasEraseTargetContext)
-  return sessionActive ? null : <DefaultStylePanel />
-}
-
-function tlAssetIdFor(galleryId: string): TLAssetId {
-  return `asset:ig-${galleryId.replace(/[^A-Za-z0-9_-]/g, '_')}` as TLAssetId
-}
-
 function displaySizeOf(attachment: ImageAttachmentRef): { w: number; h: number } {
-  const width = attachment.width > 0 ? attachment.width : 512
-  const height = attachment.height > 0 ? attachment.height : 512
+  const width = attachment.width > 0 ? attachment.width : 512, height = attachment.height > 0 ? attachment.height : 512
   const scale = MAX_DISPLAY_SIDE / Math.max(width, height)
   return { w: Math.round(width * scale), h: Math.round(height * scale) }
 }
-
-/** Dedupe across the whole document, including images moved to other pages. */
-function landedIdsOf(editor: Editor): Set<string> {
-  const landedIds = new Set<string>()
-  for (const shape of editor.store.allRecords()) {
-    if (shape.typeName !== 'shape' || shape.type !== 'image') continue
-    const galleryId = (shape.meta as { galleryId?: unknown } | undefined)?.galleryId
-    if (typeof galleryId === 'string') landedIds.add(galleryId)
-  }
-  return landedIds
+function landedIdsOf(editor: CanvasEditor): Set<string> {
+  return new Set(editor.store.allRecords().filter(record => record.typeName === 'shape' && record.type === 'image')
+    .map(record => (record as CanvasShape).meta.galleryId).filter((id): id is string => typeof id === 'string'))
 }
-
-/** Truncate the prompt copied onto a shape: the canvas digest stays compact. */
 function metaPromptOf(prompt: string | undefined): string | undefined {
   if (typeof prompt !== 'string') return undefined
   const collapsed = prompt.replace(/\s+/g, ' ').trim()
-  return collapsed.length === 0 ? undefined : collapsed.slice(0, CANVAS_MAX_PROMPT_CHARS)
+  return collapsed.length ? collapsed.slice(0, CANVAS_MAX_PROMPT_CHARS) : undefined
 }
-
-function shapePageId(shape: { parentId?: unknown; page?: unknown }): string | undefined {
-  if (typeof shape.parentId === 'string' && shape.parentId.startsWith('page:')) return shape.parentId
-  return typeof shape.page === 'string' ? shape.page : undefined
-}
-
-function focusLandedItems(editor: Editor, items: readonly TlLandingItem[]): boolean {
+function focusLandedItems(editor: CanvasEditor, items: readonly TlLandingItem[]): boolean {
   const wanted = new Set(items.filter(item => item.focus === true).map(item => item.galleryId))
-  if (wanted.size === 0) return false
-  const currentPage = editor.getCurrentPageId()
-  const matches = new Map<string, { id: TLShapeId; page?: string; current: boolean }>()
-  for (const record of editor.store.allRecords()) {
-    if (record.typeName !== 'shape' || record.type !== 'image') continue
-    const galleryId = (record.meta as { galleryId?: unknown } | undefined)?.galleryId
-    if (typeof galleryId !== 'string' || !wanted.has(galleryId) || matches.has(galleryId)) continue
-    const page = shapePageId(record as { parentId?: unknown; page?: unknown })
-    matches.set(galleryId, { id: record.id, ...(page === undefined ? {} : { page }), current: page === undefined || page === currentPage })
-  }
-  if (matches.size === 0) return false
-  const targets = [...matches.values()]
-  const offPage = targets.find(target => !target.current && target.page !== undefined)
-  if (targets.every(target => !target.current) && offPage?.page !== undefined) editor.setCurrentPage(offPage.page as TLPageId)
-  editor.select(...targets.map(target => target.id))
+  if (!wanted.size) return false
+  const matches = editor.store.allRecords().filter(record => record.typeName === 'shape' && record.type === 'image') as CanvasImageShape[]
+  const targets = matches.filter(shape => wanted.has(String(shape.meta.galleryId)))
+  if (!targets.length) return false
+  const otherPage = targets.find(shape => shape.parentId !== editor.getCurrentPageId())
+  if (targets.every(shape => shape.parentId !== editor.getCurrentPageId()) && otherPage) editor.setCurrentPage(otherPage.parentId)
+  editor.select(...targets.filter(shape => shape.parentId === editor.getCurrentPageId()).map(shape => shape.id))
   editor.zoomToSelection({ animation: { duration: 240 } })
   return true
 }
 
-export async function landTlItems(editor: Editor, items: readonly TlLandingItem[], isActive: () => boolean, onUnreadable?: () => void): Promise<boolean> {
-  // Explicit saves may request an image that is already in the document.
-  const landedIds = landedIdsOf(editor)
-  const pending = items.filter(item => !landedIds.has(item.galleryId))
-  if (pending.length === 0) {
-    focusLandedItems(editor, items)
-    return true
-  }
-
-  const assets: TLImageAsset[] = []
-  const landed: Array<{ galleryId: string; assetId: TLAssetId; w: number; h: number; attachmentId: string; name: string; fromConversation: boolean; prompt?: string; provider?: string; model?: string }> = []
+export async function landTlItems(editor: CanvasEditor, items: readonly TlLandingItem[], isActive: () => boolean, onUnreadable?: () => void): Promise<boolean> {
+  const landedIds = landedIdsOf(editor), pending = items.filter(item => !landedIds.has(item.galleryId))
+  if (!pending.length) { focusLandedItems(editor, items); return true }
+  const assets: CanvasAsset[] = []
+  const landed: Array<{ galleryId: string; assetId: string; w: number; h: number; attachmentId: string; name: string; fromConversation: boolean; prompt?: string; provider?: string; model?: string }> = []
   for (const item of pending) {
     if (!isActive()) return false
-    const assetId = tlAssetIdFor(item.galleryId)
-    if (editor.getAsset(assetId) === undefined) {
+    const assetId = `asset:ig-${item.galleryId.replace(/[^A-Za-z0-9_-]/g, '_')}`
+    if (!editor.getAsset(assetId)) {
       try {
-        const blob = await fetchAttachmentBlob(item.attachment)
-        const src = await blobToDataUrl(blob)
-        assets.push({
-          id: assetId,
-          typeName: 'asset',
-          type: 'image',
-          meta: {},
-          props: {
-            name: item.attachment.name ?? item.galleryId,
-            src,
-            w: item.attachment.width > 0 ? item.attachment.width : 512,
-            h: item.attachment.height > 0 ? item.attachment.height : 512,
-            mimeType: blob.type || item.attachment.mediaType,
-            isAnimated: item.attachment.mediaType === 'image/gif',
-            fileSize: item.attachment.bytes,
-          },
-        })
+        const blob = await fetchAttachmentBlob(item.attachment), src = await blobToDataUrl(blob)
+        assets.push({ id: assetId, typeName: 'asset', type: 'image', meta: {}, props: {
+          name: item.attachment.name ?? item.galleryId, src,
+          w: item.attachment.width > 0 ? item.attachment.width : 512, h: item.attachment.height > 0 ? item.attachment.height : 512,
+          mimeType: blob.type || item.attachment.mediaType, isAnimated: item.attachment.mediaType === 'image/gif', fileSize: item.attachment.bytes,
+        } })
       } catch (error) {
         console.warn('[dsh-image-gen] canvas landing skipped (attachment unreadable):', item.galleryId, error)
         if (isActive()) onUnreadable?.()
         continue
       }
     }
-    const size = displaySizeOf(item.attachment)
-    const prompt = metaPromptOf(item.prompt)
-    landed.push({
-      galleryId: item.galleryId,
-      assetId,
-      attachmentId: String(item.attachment.attachmentId),
-      name: item.attachment.name ?? item.galleryId,
-      fromConversation: item.fromConversation === true,
-      w: size.w,
-      h: size.h,
-      ...(prompt !== undefined ? { prompt } : {}),
-      ...(typeof item.provider === 'string' && item.provider.length > 0 ? { provider: item.provider } : {}),
-      ...(typeof item.model === 'string' && item.model.length > 0 ? { model: item.model } : {}),
+    const size = displaySizeOf(item.attachment), prompt = metaPromptOf(item.prompt)
+    landed.push({ galleryId: item.galleryId, assetId, attachmentId: String(item.attachment.attachmentId), name: item.attachment.name ?? item.galleryId,
+      fromConversation: item.fromConversation === true, w: size.w, h: size.h,
+      ...(prompt ? { prompt } : {}), ...(item.provider ? { provider: item.provider } : {}), ...(item.model ? { model: item.model } : {}),
     })
   }
   if (!isActive()) return false
-  // A second surface/tab may have synchronized this image during the fetch.
-  const nowLanded = landedIdsOf(editor)
-  const ready = landed.filter(item => !nowLanded.has(item.galleryId))
-  if (ready.length === 0) {
-    focusLandedItems(editor, items)
-    return true
-  }
-  if (assets.length > 0) editor.createAssets(assets)
-
-  // Layout: rows of up to GRID_COLS images. The block prefers the viewport
-  // center; when that spot is already occupied it drops below all existing
-  // content, so consecutive batches never stack on top of each other.
-  const rows: Array<typeof ready> = []
+  const nowLanded = landedIdsOf(editor), ready = landed.filter(item => !nowLanded.has(item.galleryId))
+  if (!ready.length) { focusLandedItems(editor, items); return true }
+  if (assets.length) editor.createAssets(assets)
+  const rows: typeof ready[] = []
   for (let index = 0; index < ready.length; index += GRID_COLS) rows.push(ready.slice(index, index + GRID_COLS))
-  const rowSizes = rows.map(row => ({
-    width: row.reduce((sum, cell) => sum + cell.w, 0) + GRID_GAP * (row.length - 1),
-    height: Math.max(...row.map(cell => cell.h)),
-  }))
-  const blockWidth = Math.max(...rowSizes.map(size => size.width))
-  const blockHeight = rowSizes.reduce((sum, size) => sum + size.height, 0) + GRID_GAP * (rows.length - 1)
-  const viewport = editor.getViewportPageBounds()
-  const originX = viewport.center.x - blockWidth / 2
+  const rowSizes = rows.map(row => ({ width: row.reduce((sum, cell) => sum + cell.w, 0) + GRID_GAP * (row.length - 1), height: Math.max(...row.map(cell => cell.h)) }))
+  const blockWidth = Math.max(...rowSizes.map(size => size.width)), blockHeight = rowSizes.reduce((sum, size) => sum + size.height, 0) + GRID_GAP * (rows.length - 1)
+  const viewport = editor.getViewportPageBounds(), originX = viewport.center.x - blockWidth / 2
   let originY = viewport.center.y - blockHeight / 2
-
   const existing = editor.getCurrentPageShapes()
-  if (existing.length > 0) {
-    // Cushion the candidate by half a gap so landed batches keep breathing room.
-    const cushion = GRID_GAP / 2
-    const candidateX = originX - cushion
-    const candidateY = originY - cushion
-    const candidateW = blockWidth + cushion * 2
-    const candidateH = blockHeight + cushion * 2
-    let occupied = false
-    let contentBottom = Number.NEGATIVE_INFINITY
+  if (existing.length) {
+    const cushion = GRID_GAP / 2, x = originX - cushion, y = originY - cushion, w = blockWidth + cushion * 2, h = blockHeight + cushion * 2
+    let occupied = false, bottom = Number.NEGATIVE_INFINITY
     for (const shape of existing) {
       const bounds = editor.getShapePageBounds(shape.id)
-      if (bounds === undefined) continue
-      if (bounds.maxY > contentBottom) contentBottom = bounds.maxY
-      if (!occupied
-        && candidateX < bounds.maxX && candidateX + candidateW > bounds.minX
-        && candidateY < bounds.maxY && candidateY + candidateH > bounds.minY) {
-        occupied = true
-      }
+      if (!bounds) continue
+      bottom = Math.max(bottom, bounds.maxY)
+      if (x < bounds.maxX && x + w > bounds.minX && y < bounds.maxY && y + h > bounds.minY) occupied = true
     }
-    if (occupied) originY = contentBottom + GRID_GAP
+    if (occupied) originY = bottom + GRID_GAP
   }
   let cursorY = originY
-  const shapes: TLCreateShapePartial<TLImageShape>[] = []
-  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
-    const row = rows[rowIndex]!
-    const rowSize = rowSizes[rowIndex]!
-    let cursorX = originX + (blockWidth - rowSize.width) / 2
+  const shapes: any[] = []
+  rows.forEach((row, rowIndex) => {
+    const size = rowSizes[rowIndex]!
+    let cursorX = originX + (blockWidth - size.width) / 2
     for (const cell of row) {
-      shapes.push({
-        id: createShapeId(`ig-${cell.galleryId}`),
-        type: 'image',
-        x: Math.round(cursorX),
-        y: Math.round(cursorY),
+      shapes.push({ id: createShapeId(`ig-${cell.galleryId}`), type: 'image', x: Math.round(cursorX), y: Math.round(cursorY),
         props: { assetId: cell.assetId, w: cell.w, h: cell.h },
-        // Generation provenance rides on meta: canvas-sync surfaces it in the
-        // model-facing digest so "regenerate this" reuses the original params.
-        meta: {
-          galleryId: cell.galleryId,
-          attachmentId: cell.attachmentId,
-          name: cell.name,
-          fromConversation: cell.fromConversation,
-          ...(cell.prompt !== undefined ? { prompt: cell.prompt } : {}),
-          ...(cell.provider !== undefined ? { provider: cell.provider } : {}),
-          ...(cell.model !== undefined ? { model: cell.model } : {}),
-        },
+        meta: { galleryId: cell.galleryId, attachmentId: cell.attachmentId, name: cell.name, fromConversation: cell.fromConversation,
+          ...(cell.prompt ? { prompt: cell.prompt } : {}), ...(cell.provider ? { provider: cell.provider } : {}), ...(cell.model ? { model: cell.model } : {}) },
       })
       cursorX += cell.w + GRID_GAP
     }
-    cursorY += rowSize.height + GRID_GAP
-  }
+    cursorY += size.height + GRID_GAP
+  })
   editor.createShapes(shapes)
-
   const focused = focusLandedItems(editor, items)
-  // When the batch landed outside the visible viewport (e.g. below older
-  // content), bring it into view: pan if it fits at the current zoom,
-  // otherwise zoom out just enough to frame it. A focused batch instead uses
-  // the selection zoom above.
-  const visible = originX >= viewport.minX && originY >= viewport.minY
-    && originX + blockWidth <= viewport.maxX && originY + blockHeight <= viewport.maxY
+  const visible = originX >= viewport.minX && originY >= viewport.minY && originX + blockWidth <= viewport.maxX && originY + blockHeight <= viewport.maxY
   if (!focused && !visible) {
-    if (blockWidth <= viewport.w && blockHeight <= viewport.h) {
-      editor.centerOnPoint({ x: originX + blockWidth / 2, y: originY + blockHeight / 2 }, { animation: { duration: 240 } })
-    } else {
-      editor.zoomToBounds({ x: originX, y: originY, w: blockWidth, h: blockHeight }, { animation: { duration: 240 }, inset: GRID_GAP })
-    }
+    if (blockWidth <= viewport.w && blockHeight <= viewport.h) editor.centerOnPoint({ x: originX + blockWidth / 2, y: originY + blockHeight / 2 }, { animation: { duration: 240 } })
+    else editor.zoomToBounds({ x: originX, y: originY, w: blockWidth, h: blockHeight }, { animation: { duration: 240 }, inset: GRID_GAP })
   }
   return true
 }
 
-const TL_COMPONENTS = { Toolbar: StudioToolbar, StylePanel: StudioStylePanel, InFrontOfTheCanvas: CanvasEraseInFront }
-const TL_OVERLAY_UTILS = [CanvasSelectionForegroundOverlayUtil]
+const TOOL_BUTTONS = [
+  ['select', MousePointer2, '选择'], ['hand', Hand, '平移'], ['draw', Pencil, '画笔'],
+  ['rectangle', RectangleHorizontal, '矩形'], ['ellipse', Circle, '椭圆'], ['arrow', ArrowRight, '箭头'], ['text', Type, '文字'], ['note', Shapes, '便签'],
+] as const
 
-export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; licenseKey?: string | undefined; editTarget?: CanvasEraseTarget | undefined }> = memo(function StudioTlCanvas({ lang = 'zh', licenseKey, editTarget }) {
-  // tldraw 5.3.0 reads licenseKey once when LicenseProvider mounts; it has no
-  // runtime update path. StudioView gates mounting until the config read
-  // settles, so capture that one value here: a later config refresh must not
-  // remount the editor and race its ~350ms IndexedDB persistence throttle.
-  const [initialLicenseKey] = useState(licenseKey)
-  // Separate camera/selection state for editors sharing the document.
-  const sessionId = useId()
-  const [syncStatus, setSyncStatus] = useState<CanvasSyncStatus>({ phase: 'idle', count: 0 })
-  const [landingError, setLandingError] = useState(false)
+export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTarget | undefined }> = memo(function StudioTlCanvas({ lang = 'zh', editTarget }) {
+  const hostRef = useRef<HTMLDivElement | null>(null), elementRef = useRef<HTMLCanvasElement | null>(null)
+  const editorRef = useRef<CanvasEditor | null>(null), syncRef = useRef<(() => void) | null>(null), retrySync = useRef<() => void>(() => {})
+  const [editor, setEditor] = useState<CanvasEditor | null>(null), [syncStatus, setSyncStatus] = useState<CanvasSyncStatus>({ phase: 'idle', count: 0 })
+  const [landingError, setLandingError] = useState(false), [initializing, setInitializing] = useState(true), [canvasError, setCanvasError] = useState(''), [warnings, setWarnings] = useState<string[]>([])
   const [eraseSessionActive, setEraseSessionActive] = useState(false)
-  const retrySync = useRef<() => void>(() => {})
-  const editorRef = useRef<Editor | null>(null)
   const editTargetRef = useRef<CanvasEraseTarget | undefined>(editTarget)
-  useEffect(() => {
-    editTargetRef.current = editTarget
-  }, [editTarget])
+  useEffect(() => { editTargetRef.current = editTarget }, [editTarget])
   const eraseContextValue = useMemo(() => ({ lang, editTarget, editTargetRef, sessionActive: eraseSessionActive, setSessionActive: setEraseSessionActive }), [lang, editTarget, eraseSessionActive])
-  const onMount = useCallback((editor: Editor) => {
-          let active = true
-          editorRef.current = editor
-          // tldraw restores instance state (including the selection) from the
-          // persisted snapshot; every mount starts as fresh interaction state.
-          editor.run(() => editor.selectNone())
-          mountedEditors.add(editor)
-          // Re-tint canvas-rendered colors (selection, marquee, "blue"
-          // palette) to the plugin brand; UI chrome comes from TL_THEME_CSS.
-          applyBrandTheme(editor)
-          // Follow the DSH host's light/dark theme, now and on later flips.
-          const stopThemeSync = syncTldrawThemeWithHost(editor)
-          // Dot-grid backdrop: tldraw's built-in zoom-aware grid, re-tinted to
-          // the workbench blue-grey. Gives the empty canvas spatial rhythm and
-          // alignment reference without the graph-paper feel of line grids.
-          editor.updateInstanceState({ isGridMode: true })
-          // One console line proves the editor booted inside the webview;
-          // useful when the host page swallows render errors.
-          console.info(`[dsh-image-gen] tldraw mounted (instance ${editor.id})`)
-          // tldraw calls onMount after the local document has loaded.
-          const stopLanding = registerTlLandingConsumer(items => {
-            const generation = getTlLandingGeneration()
-            setLandingError(false)
-            return landTlItems(editor, items, () => active && generation === getTlLandingGeneration(), () => setLandingError(true))
-          })
-          // Mirror this canvas into the host so the conversation agent can
-          // see it (canvas_state / view_canvas / edit_image canvas_selection).
-          let stopSync = startCanvasSync(editor, setSyncStatus)
-          retrySync.current = () => stopSync.retry()
-          const clear = (): void => {
-            setLandingError(false)
-            notifyCanvasEraseClear(editor)
-            // Stop outstanding screenshots as well as the old host selection.
-            stopSync()
-            editor.complete()
-            editor.run(() => {
-              editor.selectNone()
-              const pages = editor.getPages()
-              for (const page of pages) {
-                editor.deleteShapes([...editor.getPageShapeIds(page.id)])
-              }
-              for (const page of pages.slice(1)) editor.deletePage(page.id)
-              editor.deleteAssets(editor.getAssets())
-              editor.setCamera({ x: 0, y: 0, z: 1 })
-            }, { history: 'ignore', ignoreShapeLock: true })
-            editor.clearHistory()
-            stopSync = startCanvasSync(editor, setSyncStatus)
-          }
-          mountedCanvases.add(clear)
-          return () => {
-            active = false
-            if (editorRef.current === editor) editorRef.current = null
-            mountedEditors.delete(editor)
-            mountedCanvases.delete(clear)
-            stopLanding()
-            stopThemeSync()
-            stopSync()
-            retrySync.current = () => {}
-          }
-  }, [])
+  const version = useSyncExternalStore(editor?.subscribe ?? (() => () => {}), editor?.getVersion ?? (() => 0), editor?.getVersion ?? (() => 0))
+  const selected = editor?.getSelectedShapeIds().length ?? 0
+  const onError = useCallback((error: unknown) => { console.error('[dsh-image-gen] Fabric canvas error:', error); setCanvasError(lang === 'en' ? 'Canvas failed to load. Your saved canvas data was left untouched; retry by reopening this view.' : '画布加载失败，已保留原有数据；请重新打开此视图重试。') }, [lang])
+
+  useEffect(() => {
+    const element = elementRef.current, host = hostRef.current
+    if (!element || !host) return
+    const instance = new CanvasEditor(element, onError)
+    let active = true, stopLanding = () => {}, stopSync = () => {}
+    const onKeyDown = (event: KeyboardEvent) => instance.handleKeyDown(event)
+    const onKeyUp = (event: KeyboardEvent) => instance.handleKeyUp(event)
+    host.addEventListener('keydown', onKeyDown); host.addEventListener('keyup', onKeyUp); window.addEventListener('keyup', onKeyUp)
+    const resize = new ResizeObserver(entries => { const box = entries[0]?.contentRect; if (box) instance.resize(box.width, box.height) })
+    resize.observe(host)
+    void instance.initialize().then(() => {
+      if (!active) return
+      editorRef.current = instance
+      setWarnings(instance.getMigrationWarnings()); setEditor(instance); setInitializing(false); mountedEditors.add(instance)
+      stopLanding = registerTlLandingConsumer(items => {
+        const generation = getTlLandingGeneration(); setLandingError(false)
+        return landTlItems(instance, items, () => active && generation === getTlLandingGeneration(), () => setLandingError(true))
+      })
+      stopSync = startCanvasSync(instance, setSyncStatus); syncRef.current = stopSync; retrySync.current = () => stopSync()
+      const clear = (): void => {
+        setLandingError(false); notifyCanvasEraseClear(instance); stopSync()
+        instance.complete(); instance.run(() => {
+          instance.selectNone(); instance.deleteShapes(instance.store.allRecords().filter(r => r.typeName === 'shape').map(r => r.id))
+          for (const page of instance.getPages().slice(1)) instance.deletePage(page.id)
+          instance.deleteAssets(instance.getAssets()); instance.setCamera({ x: 0, y: 0, z: 1 })
+        }, { history: 'ignore', ignoreShapeLock: true })
+        instance.clearHistory(); stopSync = startCanvasSync(instance, setSyncStatus); syncRef.current = stopSync
+        retrySync.current = () => stopSync()
+      }
+      mountedCanvases.add(clear)
+      ;(instance as any).__clear = clear
+    }).catch(error => { if (active) { setInitializing(false); onError(error) } })
+    return () => {
+      active = false; resize.disconnect(); host.removeEventListener('keydown', onKeyDown); host.removeEventListener('keyup', onKeyUp); window.removeEventListener('keyup', onKeyUp)
+      mountedEditors.delete(instance); const clear = (instance as any).__clear as (() => void) | undefined
+      if (clear) mountedCanvases.delete(clear)
+      stopLanding(); stopSync(); syncRef.current = null; retrySync.current = () => {}
+      if (editorRef.current === instance) editorRef.current = null
+      void instance.dispose()
+    }
+  }, [onError])
+
   const statusText = lang === 'en'
-    ? syncStatus.phase === 'ready' ? `Selection ready · ${syncStatus.count} shapes`
-      : syncStatus.phase === 'preparing' ? `Preparing selection · ${syncStatus.count} shapes…`
-        : 'Selection sync failed'
-    : syncStatus.phase === 'ready' ? `选区已就绪 · ${syncStatus.count} 个元素`
-      : syncStatus.phase === 'preparing' ? `正在准备选区 · ${syncStatus.count} 个元素…`
-        : '选区同步失败'
+    ? syncStatus.phase === 'ready' ? `Selection ready · ${syncStatus.count} objects` : syncStatus.phase === 'preparing' ? `Preparing selection · ${syncStatus.count} objects…` : 'Selection sync failed'
+    : syncStatus.phase === 'ready' ? `选区已就绪 · ${syncStatus.count} 个元素` : syncStatus.phase === 'preparing' ? `正在准备选区 · ${syncStatus.count} 个元素…` : '选区同步失败'
+  const setTool = (tool: string) => editor?.setCurrentTool(tool)
+  const text = (zh: string, en: string) => lang === 'en' ? en : zh
+  const setColor = (color: string) => {
+    if (!editor) return
+    editor.setStyleForNextShapes('color', color)
+    editor.run(() => { for (const shape of editor.getSelectedShapes().filter(shape => !shape.isLocked)) editor.updateShape({ id: shape.id, props: { color } }) })
+  }
+  const toolbar = editor && <div className="dsh-ig-canvas-toolbar" aria-label={text('画布工具', 'Canvas tools')}>
+    {TOOL_BUTTONS.map(([tool, Icon, title]) => <button key={tool} type="button" title={lang === 'en' ? ({ select: 'Select', hand: 'Pan', draw: 'Draw', rectangle: 'Rectangle', ellipse: 'Ellipse', arrow: 'Arrow', text: 'Text', note: 'Note' } as Record<string, string>)[tool] : title} aria-label={title} aria-pressed={editor.getCurrentToolId() === tool} onClick={() => setTool(tool)}><Icon size={16}/></button>)}
+    <select aria-label={text('画笔粗细', 'Brush size')} title={text('画笔粗细', 'Brush size')} defaultValue="3" onChange={event => editor.setBrushWidth(Number(event.target.value))}><option value="2">S</option><option value="4">M</option><option value="8">L</option><option value="14">XL</option></select>
+    <select aria-label={text('颜色', 'Color')} title={text('颜色', 'Color')} defaultValue="black" onChange={event => setColor(event.target.value)}><option value="black">●</option><option value="red">●</option><option value="blue">●</option><option value="green">●</option><option value="yellow">●</option><option value="violet">●</option></select>
+    <div role="separator"/>
+    <select aria-label={text('画布页面', 'Canvas page')} title={text('画布页面', 'Canvas page')} value={editor.getCurrentPageId()} onChange={event => editor.setCurrentPage(event.target.value)}>
+      {editor.getPages().map((page, index) => <option key={page.id} value={page.id}>{page.name || String(index + 1)}</option>)}
+    </select>
+    <button type="button" title={text('新建页面', 'Add page')} aria-label={text('新建页面', 'Add page')} onClick={() => editor.addPage()}><FilePlus2 size={16}/></button>
+    <div role="separator"/>
+    <button type="button" title={text('撤销', 'Undo')} aria-label={text('撤销', 'Undo')} onClick={() => editor.undo()}><Undo2 size={16}/></button>
+    <button type="button" title={text('重做', 'Redo')} aria-label={text('重做', 'Redo')} onClick={() => editor.redo()}><Redo2 size={16}/></button>
+    <button type="button" title={text('缩小', 'Zoom out')} aria-label={text('缩小', 'Zoom out')} onClick={() => editor.zoomBy(0.8)}><ZoomOut size={16}/></button>
+    <button type="button" title={text('放大', 'Zoom in')} aria-label={text('放大', 'Zoom in')} onClick={() => editor.zoomBy(1.25)}><ZoomIn size={16}/></button>
+    <button type="button" title={text('适合内容', 'Fit content')} aria-label={text('适合内容', 'Fit content')} onClick={() => editor.zoomToFit()}><ArrowDownToLine size={16}/></button>
+    <button type="button" title={text('删除选中项', 'Delete selection')} aria-label={text('删除选中项', 'Delete selection')} disabled={!selected || eraseSessionActive} onClick={() => editor.deleteShapes(editor.getSelectedShapes().filter(shape => !shape.isLocked).map(shape => shape.id))}><Trash2 size={16}/></button>
+  </div>
 
-  return (
-    <div className="dsh-ig-tl-canvas" onDragOverCapture={event => {
-      // Drag-over runs in protected mode: inspect types, not getData().
-      // A cold internal drag has no Files payload for tldraw's handler.
-      if (!editorRef.current || !event.dataTransfer.types.includes(GALLERY_IMAGE_MIME)) return
-      event.preventDefault()
-      event.stopPropagation()
-      event.dataTransfer.dropEffect = 'copy'
-    }} onDropCapture={event => {
-      // tldraw and the gallery drop below stop propagation, so the host's
-      // document-level drop listener never sees the drag end and keeps its
-      // full-page drop overlay (#202). The host also resets on window dragend.
-      if (event.dataTransfer.types.includes('Files')) window.dispatchEvent(new DragEvent('dragend'))
-      const item = readGalleryImageDrop(event.dataTransfer)
-      const editor = editorRef.current
-      if (!item || !editor) return
-      event.preventDefault()
-      event.stopPropagation()
-      setLandingError(false)
-      const generation = getTlLandingGeneration()
-      void landTlItems(editor, [item], () => editorRef.current === editor && generation === getTlLandingGeneration(), () => setLandingError(true))
-        .catch(error => {
-          if (editorRef.current === editor) setLandingError(true)
-          console.warn('[dsh-image-gen] history image drop failed:', error)
-        })
-    }}>
-      <CanvasEraseTargetContext.Provider value={eraseContextValue}>
-        <Tldraw
-          key={initialLicenseKey ?? ''}
-          persistenceKey="dsh-image-gen-workbench-v1"
-          sessionId={sessionId}
-          components={TL_COMPONENTS}
-          overlayUtils={TL_OVERLAY_UTILS}
-          onMount={onMount}
-          {...(initialLicenseKey === undefined || initialLicenseKey.length === 0 ? {} : { licenseKey: initialLicenseKey })}
-        />
-      </CanvasEraseTargetContext.Provider>
-      {(landingError || syncStatus.phase !== 'idle') && (
-        <div className="dsh-ig-canvas-sync-status" data-phase={landingError ? 'error' : syncStatus.phase} role="status" aria-live="polite">
-          <span>{landingError
-            ? lang === 'en' ? 'Could not read the original image. Reload it and try again.' : '无法读取原图，请重新加载图片后重试。'
-            : <>{statusText}{syncStatus.phase === 'error' ? `：${canvasSyncError(syncStatus.error, lang)}` : ''}</>}</span>
-          {!landingError && syncStatus.phase === 'error' && <button type="button" onClick={() => retrySync.current()}>{lang === 'en' ? 'Retry' : '重试'}</button>}
-        </div>
-      )}
-    </div>
-  )
+  return <div ref={hostRef} tabIndex={0} className={`dsh-ig-fabric-canvas${typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? ' is-dark' : ''}`} onDragOverCapture={event => {
+    if (!editorRef.current || !event.dataTransfer.types.includes(GALLERY_IMAGE_MIME)) return
+    event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'
+  }} onDropCapture={event => {
+    if (event.dataTransfer.types.includes('Files')) window.dispatchEvent(new DragEvent('dragend'))
+    const item = readGalleryImageDrop(event.dataTransfer), current = editorRef.current
+    if (!item || !current) return
+    event.preventDefault(); event.stopPropagation(); setLandingError(false)
+    const generation = getTlLandingGeneration()
+    void landTlItems(current, [item], () => editorRef.current === current && generation === getTlLandingGeneration(), () => setLandingError(true)).catch(error => { setLandingError(true); console.warn('[dsh-image-gen] history image drop failed:', error) })
+  }}>
+    <div className="canvas-editor-host"><canvas ref={elementRef}/></div>
+    {toolbar}
+    {initializing && <div className="dsh-ig-canvas-empty" role="status">{text('正在载入画布…', 'Loading canvas…')}</div>}
+    {(landingError || syncStatus.phase !== 'idle' || canvasError) && <div className="dsh-ig-canvas-sync-status" data-phase={canvasError || landingError ? 'error' : syncStatus.phase} role="status" aria-live="polite">
+      <span>{canvasError || (landingError ? text('无法读取原图，请重新加载图片后重试。', 'Could not read the original image. Reload it and try again.') : <>{statusText}{syncStatus.phase === 'error' ? `: ${syncError(syncStatus.error, lang)}` : ''}</>)}</span>
+      {!landingError && !canvasError && syncStatus.phase === 'error' && <button type="button" onClick={() => retrySync.current()}>{text('重试', 'Retry')}</button>}
+    </div>}
+    {warnings.length > 0 && <div className="dsh-ig-canvas-warning" role="status">{text(`旧画布已迁移；${warnings.length} 项不支持的内容已保留在旧数据中。`, `${warnings.length} unsupported legacy items were retained in the old canvas data.`)}</div>}
+    {editor && <CanvasEditorProvider editor={editor}><CanvasEraseTargetContext.Provider value={eraseContextValue}><CanvasEraseInFront/></CanvasEraseTargetContext.Provider></CanvasEditorProvider>}
+    <span hidden data-canvas-version={version}/>
+  </div>
 })
-
-function canvasSyncError(error: string | undefined, lang: 'zh' | 'en'): string {
+function syncError(error: string | undefined, lang: 'zh' | 'en'): string {
   const en = lang === 'en'
-  if (error?.includes('too-many-selected')) return en ? 'Select at most 16 shapes to edit with originals.' : '使用原图编辑时，请一次选择不超过 16 个元素。'
+  if (error?.includes('too-many-selected')) return en ? 'Select at most 16 objects to edit with originals.' : '使用原图编辑时，请一次选择不超过 16 个元素。'
   if (error?.includes('too-large')) return en ? 'An image exceeds the size limit. Reduce its size and retry.' : '图片超出大小限制，请缩小后重试。'
   if (error?.includes('unsupported')) return en ? 'Use PNG, JPEG, WebP or GIF images.' : '请使用 PNG、JPEG、WebP 或 GIF 图片。'
   if (error?.includes('host-unavailable')) return en ? 'Restart DSH to load the updated plugin, then retry.' : '请重启 DSH 加载新版插件后重试。'

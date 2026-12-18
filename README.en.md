@@ -217,7 +217,7 @@ Sketch on an infinite canvas, lay out references, circle what should change, the
 - **Combine references**: drag images from Recent generations or the Gallery onto the canvas, or click Send to canvas on a thumbnail, then select several together as references. Repeated imports of the same history item are deduplicated.
 - Every result stays on the canvas, so you can keep iterating from any version.
 
-> **HTTPS deployment note**: tldraw 5 treats HTTPS on a non-localhost host as production and requires a valid tldraw license key before it will render the infinite canvas. Enter your key in the **Infinite canvas** section of the plugin settings (the configuration field is `tldrawLicenseKey`). Without one, the canvas stops rendering after about five seconds and the console reports `No tldraw license key provided!`; all other image features keep working. You can request a license at [tldraw.dev](https://tldraw.dev/get-a-license/trial) (a 100-day trial is available).
+> **Canvas engine and upgrades**: the infinite canvas uses [Fabric.js](https://fabricjs.com/) under the MIT license. No license application or license key is required, including on HTTPS deployments. Existing canvas data is preserved, and migration is attempted automatically when you open it. Unsupported content is reported explicitly rather than silently discarded.
 
 <div align="center">
   <img src="docs/assets/readme/canvas-edit.webp" alt="Circle the sword on the canvas, say one sentence, and the Agent swaps only the sword for an axe" width="100%" />
@@ -447,11 +447,11 @@ Studio and multi-model comparison currently support cloud Providers only; ComfyU
 </details>
 
 <details>
-<summary><strong>Why does the infinite canvas stay blank on an HTTPS domain, with "No tldraw license key provided" in the console?</strong></summary>
+<summary><strong>Does the infinite canvas need a license key? What happens to existing canvases after upgrading?</strong></summary>
 
-The tldraw 5 SDK enforces licensing in production, which includes HTTPS on a non-localhost host. Enter your own tldraw license key in the **Infinite canvas** section of the plugin settings (configuration field `tldrawLicenseKey`), then reopen the workbench or reload the page. The key is a public string: it ships to the browser and is validated against the deployment domain, so it must match the domain you use to access DSH.
+No. The infinite canvas now uses MIT-licensed Fabric.js, with no license key or deployment-domain authorization required, including on HTTPS domains. A leftover canvas license field in an old configuration does not prevent the plugin from loading and can be removed.
 
-Without a key, the infinite canvas still works on `localhost` or in development; on an HTTPS deployment it stops rendering after about five seconds, while every other image feature keeps working. You can request a 100-day trial at [tldraw.dev](https://tldraw.dev/get-a-license/trial); commercial and hobby licenses are listed on the [tldraw pricing page](https://tldraw.dev/pricing).
+Upgrades preserve existing canvas data and automatically attempt to migrate it to the new engine when opened. If an old canvas contains unsupported content, the interface reports it; the original data is retained rather than silently discarded.
 
 </details>
 

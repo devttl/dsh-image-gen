@@ -161,12 +161,12 @@ export interface CanvasSelectionSummary {
 }
 
 /**
- * One live state push from a browser tldraw instance of the workbench canvas.
+ * One live state push from a browser instance of the workbench canvas.
  * The browser owns the canvas; the host keeps only this compact mirror, so
  * the conversation agent can reason about (and look at) what the user sees.
  */
 export interface CanvasStatePush {
-  /** Tldraw editor id; distinguishes simultaneously mounted canvases. */
+  /** Canvas editor id; distinguishes simultaneously mounted canvases. */
   clientInstance: string
   /** False on the final push right before a canvas unmounts. */
   connected: boolean
@@ -541,8 +541,6 @@ export interface StudioConfigResponse {
   modelDiscoveryPending?: boolean
   workspaceRoot?: string | undefined
   workspaces?: StudioWorkspaceInfo[] | undefined
-  /** Public tldraw SDK license key for the infinite canvas; absent when unset. */
-  tldrawLicenseKey?: string | undefined
 }
 
 /** A browser-uploaded reference image used for one editing request. */

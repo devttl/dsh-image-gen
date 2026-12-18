@@ -1,7 +1,7 @@
 /**
  * In-memory mirror of the workbench infinite canvas.
  *
- * The tldraw canvas lives in the browser; the conversation agent lives in the
+ * The Fabric.js canvas lives in the browser; the conversation agent lives in the
  * host process. Browser instances push compact `CanvasStatePush` snapshots
  * through the canvas-state route, and this mirror is the host-side truth the
  * system-prompt digest, the canvas_state / view_canvas tools, and the

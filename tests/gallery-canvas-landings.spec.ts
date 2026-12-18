@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Editor } from 'tldraw'
+import type { CanvasEditor } from '../src/client/tl/fabric-editor.js'
 import { landTlItems } from '../src/client/tl/studio-tl-canvas.js'
 import { fetchAttachmentBlob } from '../src/client/image-cache.js'
 import type { TlLandingItem } from '../src/client/tl/tl-canvas-bridge.js'
@@ -24,16 +24,16 @@ function canvas() {
     zoomToSelection: vi.fn(),
     getAsset: (id: string) => assets.get(id),
     createAssets: vi.fn((values: any[]) => { for (const asset of values) assets.set(asset.id, asset) }),
-    createShapes: vi.fn((values: any[]) => { shapes.push(...values.map(shape => ({ ...shape, typeName: 'shape' }))) }),
+    createShapes: vi.fn((values: any[]) => { shapes.push(...values.map(shape => ({ ...shape, parentId: shape.parentId ?? state.page, typeName: 'shape' }))) }),
     getViewportPageBounds: () => ({ minX: 0, minY: 0, maxX: 1200, maxY: 800, w: 1200, h: 800, center: { x: 600, y: 400 } }),
-    getCurrentPageShapes: () => shapes.filter(s => s.page !== 'other'),
+    getCurrentPageShapes: () => shapes.filter(s => s.parentId === state.page),
     getShapePageBounds: (id: string) => {
       const shape = shapes.find(s => s.id === id)
       return { minX: shape.x, minY: shape.y, maxX: shape.x + shape.props.w, maxY: shape.y + shape.props.h }
     },
     centerOnPoint: vi.fn(), zoomToBounds: vi.fn(),
   }
-  return { editor: editor as unknown as Editor, shapes, assets }
+  return { editor: editor as unknown as CanvasEditor, shapes, assets }
 }
 
 beforeEach(() => vi.mocked(fetchAttachmentBlob).mockReset().mockResolvedValue(new Blob(['png'], { type: 'image/png' })))
@@ -51,7 +51,7 @@ describe('history images landing in the persistent canvas', () => {
   it('deduplicates repeated drops and clicks, including images moved to another page', async () => {
     const c = canvas()
     await landTlItems(c.editor, [image], () => true)
-    c.shapes[0].page = 'other'
+    c.shapes[0].parentId = 'page:other'
     await landTlItems(c.editor, [image], () => true)
     expect(c.shapes).toHaveLength(1)
     expect(fetchAttachmentBlob).toHaveBeenCalledTimes(1)
@@ -85,7 +85,7 @@ describe('history images landing in the persistent canvas', () => {
   it('switches to the page holding a focused item before selecting it', async () => {
     const c = canvas()
     await landTlItems(c.editor, [image], () => true)
-    c.shapes[0].page = 'page:other'
+    c.shapes[0].parentId = 'page:other'
     expect(await landTlItems(c.editor, [{ ...image, focus: true }], () => true)).toBe(true)
     expect(c.editor.setCurrentPage).toHaveBeenCalledWith('page:other')
     expect(c.editor.select).toHaveBeenCalledWith(c.shapes[0].id)

@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest'
  * Packaging invariants for the published tarball.
  *
  * The client bundle inlines every dependency except its declared externals,
- * so tldraw/lucide-react must stay out of `dependencies`: declaring them
- * there makes consumers download ~150 packages the bundle never loads.
+ * so fabric/lucide-react must stay out of `dependencies`: declaring them
+ * there makes consumers download libraries the bundle never loads.
  * The guard test fails as soon as host-side (non-bundled) source starts
  * importing one of them, which is the only way the devDependency move
  * could silently break a release.
@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest'
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 
-const BUNDLED_ONLY = ['tldraw', 'lucide-react']
+const BUNDLED_ONLY = ['fabric', 'lucide-react']
 
 function hostSources(dir: string): string[] {
   const files: string[] = []
@@ -38,6 +38,13 @@ describe('package manifest', () => {
       expect(pkg.dependencies ?? {}, `'${name}' is inlined into lib/client.js and must not ship as a runtime dependency`).not.toHaveProperty(name)
       expect(pkg.devDependencies).toHaveProperty(name)
     }
+  })
+
+  it('includes the Fabric.js MIT license notice in the published package', () => {
+    expect(pkg.files).toContain('THIRD-PARTY-NOTICES.md')
+    const notices = readFileSync(join(root, 'THIRD-PARTY-NOTICES.md'), 'utf8')
+    expect(notices).toContain('Fabric.js is distributed under the MIT License')
+    expect(notices).toContain('Copyright (c) 2016-present Andrea Bogazzi')
   })
 
   it('does not publish the client source map', () => {

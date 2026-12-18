@@ -2,7 +2,7 @@
  * Same-origin HTTP route receiving live canvas-state pushes from the
  * workbench infinite canvas in the browser.
  *
- * The browser owns the tldraw canvas; this route is the only door that state
+ * The browser owns the Fabric.js canvas; this route is the only door that state
  * enters the host process through. Every push is validated end to end
  * (origin, method, body size, field shapes, embedded image bytes) before it
  * reaches the mirror. Selection screenshots stay in memory: the mirror holds

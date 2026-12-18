@@ -1,6 +1,3 @@
-// Must stay the first import: it makes CSS.supports callable before tldraw's
-// module-scope environment probe runs (#40, #172); see css-supports-shim.ts.
-import './tl/css-supports-shim.js'
 import { installDatalistScrollFix } from './datalist-scroll-fix.js'
 import { compatEditFormat } from '../watermark.js'
 import { useEffect, useId, useState, useRef, type ChangeEvent, type FormEvent } from 'react'
@@ -65,8 +62,7 @@ import { PLUGIN_STYLE } from './plugin-style.js'
 import { GIF_STYLE } from './gif-style.js'
 import { createCanvasSessionSelection, startConversationLandings, type CanvasSessions, type CanvasSessionSelection } from './tl/conversation-landings.js'
 import { STUDIO_STYLE } from './studio-style.js'
-import { TL_CSS } from './tl/tl-css.js'
-import { TL_THEME_CSS } from './tl/tl-theme-css.js'
+import { CANVAS_CSS } from './tl/canvas-css.js'
 import { INSPIRATION_STYLE } from './inspiration-style.js'
 import {
   IMAGE_RESULT_NODE_KIND,
@@ -145,7 +141,6 @@ interface ImageSettings {
   saveToWorkspace?: boolean
   workspaceFolder?: string
   showProviderPill?: boolean
-  tldrawLicenseKey?: string
 }
 interface CredentialInfo { configured?: boolean; source?: string; writable?: boolean }
 interface CredentialResult { ok: boolean; value?: Readonly<Record<string, CredentialInfo>> }
@@ -299,7 +294,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => {
     const style = document.createElement('style')
     style.dataset.plugin = 'dsh-image-gen'
-    style.textContent = `${PLUGIN_STYLE}\n${GIF_STYLE}\n${STUDIO_STYLE}\n${INSPIRATION_STYLE}\n${PROVIDER_PILL_STYLE}\n${TL_CSS}\n${TL_THEME_CSS}`
+    style.textContent = `${PLUGIN_STYLE}\n${GIF_STYLE}\n${STUDIO_STYLE}\n${INSPIRATION_STYLE}\n${PROVIDER_PILL_STYLE}\n${CANVAS_CSS}`
     document.head.appendChild(style)
     return () => {
       style.remove()
@@ -504,7 +499,7 @@ export function apply(ctx: Context): void {
 
   // 5. Right-sidebar studio tab (DSH 0.1.5 official `sidebar.right.pane.tab`
   // seat): the native conversation keeps the main column while the workbench -
-  // tldraw infinite canvas + generate form + recent list - docks beside it in
+  // Fabric.js infinite canvas + generate form + recent list - docks beside it in
   // the old image-details seat. Two-stage registration, exactly as
   // ui-sidebar-documentpreview does it: the type into `sidebarRightTabs`, the
   // body into the keyed seat under the definition's id. Deferred injection
@@ -850,16 +845,8 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   const [saveToWorkspace, setSaveToWorkspace] = useState(() => props.scope.getSnapshot().value?.saveToWorkspace ?? true)
   const [workspaceFolder, setWorkspaceFolder] = useState(() => props.scope.getSnapshot().value?.workspaceFolder ?? 'dsh-image-gen')
   const [showPill, setShowPill] = useState(() => props.scope.getSnapshot().value?.showProviderPill === true)
-  const initialTldrawLicenseKey = props.scope.getSnapshot().value?.tldrawLicenseKey ?? ''
-  const [tldrawLicenseKey, setTldrawLicenseKey] = useState(initialTldrawLicenseKey)
-  /** Last value the host accepted (or reported); used to tell drafts from persisted values. */
-  const persistedTldrawLicenseKey = useRef(initialTldrawLicenseKey)
-  /** Save currently in flight; blocks Enter+Blur from writing the same value twice. */
-  const pendingTldrawLicenseSave = useRef<string | null>(null)
   const [uiMessage, setUiMessage] = useState('')
   const [uiMessageIsError, setUiMessageIsError] = useState(false)
-  const [tldrawMessage, setTldrawMessage] = useState('')
-  const [tldrawMessageIsError, setTldrawMessageIsError] = useState(false)
   const [workspaceMessage, setWorkspaceMessage] = useState('')
   const [workspaceMessageIsError, setWorkspaceMessageIsError] = useState(false)
   const [rows, setRows] = useState<ProviderRows>(() => rowsFromSettings(props.scope.getSnapshot().value))
@@ -1081,12 +1068,6 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     setSaveToWorkspace(value?.saveToWorkspace ?? true)
     setWorkspaceFolder(value?.workspaceFolder ?? 'dsh-image-gen')
     setShowPill(value?.showProviderPill === true)
-    const hostTldrawLicenseKey = value?.tldrawLicenseKey ?? ''
-    const previousTldrawLicenseKey = persistedTldrawLicenseKey.current
-    persistedTldrawLicenseKey.current = hostTldrawLicenseKey
-    // Adopt host changes only while the draft still mirrors the last persisted
-    // value; an in-progress edit (or a newer save) must survive the snapshot.
-    setTldrawLicenseKey(current => current === previousTldrawLicenseKey ? hostTldrawLicenseKey : current)
     // Re-adopt persisted row fields only while the draft still mirrors the last
     // derivation; in-progress edits survive unrelated snapshot changes, while
     // untouched fields keep tracking the host. Runtime row state (status,
@@ -1526,36 +1507,6 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
       setShowPill(snapshot.value?.showProviderPill === true)
       setUiMessage(cause instanceof Error ? cause.message : String(cause))
       setUiMessageIsError(true)
-    })
-  }
-
-  /** tldraw license key persists on Enter or blur; empty removes the override. */
-  const commitTldrawLicenseKey = (): void => {
-    const submitted = tldrawLicenseKey
-    const next = submitted.trim()
-    if (next === persistedTldrawLicenseKey.current && pendingTldrawLicenseSave.current === null) {
-      setTldrawLicenseKey(current => current === submitted ? next : current)
-      return
-    }
-    // Enter fires before blur for the same edit; one write per value at a time.
-    if (pendingTldrawLicenseSave.current === next) return
-    pendingTldrawLicenseSave.current = next
-    setTldrawMessage(''); setTldrawMessageIsError(false)
-    void saveSetting('tldrawLicenseKey', next).then(() => {
-      // A newer edit or save superseded this request; leave its draft alone.
-      if (pendingTldrawLicenseSave.current !== next) return
-      pendingTldrawLicenseSave.current = null
-      persistedTldrawLicenseKey.current = next
-      // Only normalize the draft this request was sent for; newer input wins.
-      setTldrawLicenseKey(current => current === submitted ? next : current)
-      setTldrawMessage(t('saved'))
-    }).catch((cause: unknown) => {
-      if (pendingTldrawLicenseSave.current !== next) return
-      pendingTldrawLicenseSave.current = null
-      // Roll back only an untouched draft; edits made after the request survive.
-      setTldrawLicenseKey(current => current === submitted ? persistedTldrawLicenseKey.current : current)
-      setTldrawMessage(cause instanceof Error ? cause.message : String(cause))
-      setTldrawMessageIsError(true)
     })
   }
 
@@ -2165,32 +2116,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
                 </button>
               </div>
               <div id={advancedPanelId} hidden={!advancedExpanded} className="dsh-ig-provider-body">
-                {advancedExpanded ? <>
-                  {renderProxyPanel()}
-                  <div className="dsh-ig-proxy-panel-head">
-                    <span className="dsh-ig-section-title">{t('tldrawSection')}</span>
-                  </div>
-                  <label className="dsh-ig-field">
-                    <span className="dsh-ig-label">{t('tldrawLicenseKey')}</span>
-                    <input
-                      className="dsh-ig-input"
-                      type="text"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={tldrawLicenseKey}
-                      onChange={event => { setTldrawLicenseKey(event.target.value) }}
-                      onBlur={() => { commitTldrawLicenseKey() }}
-                      onKeyDown={event => { if (event.key === 'Enter') commitTldrawLicenseKey() }}
-                      placeholder="tldraw-..."
-                      disabled={!settingsWritable}
-                    />
-                    <span className="dsh-ig-hint">
-                      {t('tldrawLicenseHint')}{' '}
-                      <a className="dsh-ig-link" href="https://tldraw.dev/get-a-license/trial" target="_blank" rel="noopener noreferrer">{t('getTldrawLicense')}</a>
-                    </span>
-                    {tldrawMessage.length > 0 ? <p className={`dsh-ig-status${tldrawMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{tldrawMessage}</p> : null}
-                  </label>
-                </> : null}
+                {advancedExpanded ? renderProxyPanel() : null}
               </div>
             </div>
           </div>

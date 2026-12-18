@@ -86,7 +86,7 @@ export interface GalleryViewTabProps {
   inSidebar?: boolean
   /** Sub-tab opened first; the sidebar variant starts on the studio workbench. */
   defaultTab?: TabKey
-  /** Canvas surface the studio opens with; the sidebar variant shows the tldraw infinite canvas directly. */
+  /** Canvas surface the studio opens with; the sidebar variant shows the infinite canvas directly. */
   initialCanvasSurface?: 'preview' | 'infinite'
   /**
    * Sidebar tab visibility reader injected by DSH's `sidebar.right.pane.tab`

@@ -1,6 +1,6 @@
 /**
  * In-canvas erase interaction for one selected image. Painting stays in
- * tldraw draw strokes while the request itself is composited locally so
+ * Fabric vector paths while the request itself is composited locally so
  * pixels outside the painted region remain byte-identical to the original.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
@@ -19,7 +19,7 @@ import {
   type TLImageAsset,
   type TLImageShape,
   type TLShapeId,
-} from 'tldraw'
+} from './fabric-editor.js'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import {
   CANVAS_ASSET_ROUTE,
@@ -203,12 +203,10 @@ interface EraseSession {
   disposeTagger: () => void
 }
 
-function brushScaleForStroke(editor: Editor, image: TLImageShape, stroke: TLDrawShape, fraction: number): number | undefined {
-  const measuredWidth = editor.getShapeGeometry(stroke).bounds.w
-  const baseWidth = measuredWidth / (2 * stroke.props.scale)
+function brushScaleForStroke(_editor: Editor, image: TLImageShape, _stroke: TLDrawShape, fraction: number): number | undefined {
   const minSide = Math.min(image.props.w, image.props.h)
-  if (!Number.isFinite(baseWidth) || baseWidth <= 0 || !Number.isFinite(minSide) || minSide <= 0) return undefined
-  return (fraction * minSide) / baseWidth
+  if (!Number.isFinite(minSide) || minSide <= 0) return undefined
+  return fraction * minSide
 }
 
 interface EraseCopy {
@@ -617,13 +615,13 @@ export function CanvasEraseInFront() {
       if (eraseFor !== undefined && eraseFor !== active.imageId) return
       active.strokeIds.push(record.id)
       const image = editor.getShape(active.imageId)
-      const scale = image?.type === 'image'
+      const brushWidth = image?.type === 'image'
         ? brushScaleForStroke(editor, image, record, BRUSH_FRACTIONS[active.brushLevel])
         : undefined
       editor.updateShape({
         id: record.id,
         type: 'draw',
-        props: scale === undefined ? record.props : { ...record.props, scale },
+        props: brushWidth === undefined ? record.props : { ...record.props, scale: 1, strokeWidth: brushWidth },
         meta: { ...record.meta, dshEraseFor: active.imageId },
       })
     })

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useRef } from 'react'
 import { StudioTlCanvas } from '../src/client/tl/studio-tl-canvas.js'
+import type { CanvasEditor } from '../src/client/tl/fabric-editor.js'
 import { GalleryCanvasButton } from '../src/client/tl/gallery-canvas-button.js'
 import { GALLERY_IMAGE_MIME, startGalleryImageDrag } from '../src/client/tl/gallery-image-transfer.js'
 import { RecentItem } from '../src/client/studio-helpers.js'
@@ -10,12 +12,10 @@ import { clearTlLandings, registerTlLandingConsumer } from '../src/client/tl/tl-
 // Execute the actual component event callbacks without a browser or a DSH host.
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(),
   memo: (fn: unknown) => fn, useId: () => 'test-canvas', useCallback: (fn: unknown) => fn,
-  useRef: (current: unknown) => ({ current }), useMemo: (fn: () => unknown) => fn(), useState: (initial: unknown) => [initial, vi.fn()],
+  useRef: vi.fn((current: unknown) => ({ current })), useMemo: (fn: () => unknown) => fn(), useState: (initial: unknown) => [initial, vi.fn()],
   useEffect: vi.fn(),
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
 }))
-vi.mock('tldraw', () => ({ Tldraw: () => null, DefaultToolbar: () => null, DefaultStylePanel: () => null, SelectionForegroundOverlayUtil: class { isActive() { return false } render() {} }, createShapeId: (id: string) => `shape:${id}` }))
-vi.mock('../src/client/tl/tl-brand-theme.js', () => ({ applyBrandTheme: vi.fn(), syncTldrawThemeWithHost: () => vi.fn() }))
 vi.mock('../src/client/tl/canvas-sync.js', () => ({ startCanvasSync: () => Object.assign(vi.fn(), { retry: vi.fn() }) }))
 vi.mock('../src/client/image-cache.js', () => ({ fetchAttachmentBlob: vi.fn(), clearAttachmentCache: vi.fn() }))
 vi.mock('../src/client/browser-image-utils.js', () => ({ blobToDataUrl: async () => 'data:image/png;base64,cG5n' }))
@@ -23,28 +23,28 @@ vi.mock('../src/client/browser-image-utils.js', () => ({ blobToDataUrl: async ()
 const item = { id: 'g-123', prompt: 'a cat', provider: 'google' as const, model: 'gemini', createdAt: 1,
   attachment: { attachmentId: 'sha256:cat', mediaType: 'image/png' as const, bytes: 3, width: 32, height: 24 } }
 const stops: Array<() => void> = []
-beforeEach(() => vi.mocked(fetchAttachmentBlob).mockReset().mockResolvedValue(new Blob(['png'], { type: 'image/png' })))
+beforeEach(() => {
+  vi.mocked(fetchAttachmentBlob).mockReset().mockResolvedValue(new Blob(['png'], { type: 'image/png' }))
+  vi.mocked(useRef).mockReset().mockImplementation((current?: unknown) => ({ current }))
+})
 afterEach(() => { for (const stop of stops.splice(0).reverse()) stop(); clearTlLandings(); vi.unstubAllGlobals() })
 
-/** The Tldraw element, inside the erase-target context provider. */
-function tldrawOf(component: any): any {
-  return component.props.children[0].props.children
-}
-
-function mountedCanvas() {
-  const component: any = (StudioTlCanvas as any)({ lang: 'zh' })
+/** Inject only the adapter ref used by event callbacks; no DOM/Fabric lifecycle is run. */
+function canvasUi(ready = true) {
   const shapes: any[] = [], assets = new Map()
   const editor = {
-    id: 'test', run: (fn: () => void) => fn(), selectNone() {}, updateInstanceState() {},
     store: { allRecords: () => shapes }, getAsset: (id: string) => assets.get(id),
     createAssets: (values: any[]) => { for (const asset of values) assets.set(asset.id, asset) },
-    createShapes: (values: any[]) => { shapes.push(...values.map(shape => ({ ...shape, typeName: 'shape' }))) },
+    createShapes: (values: any[]) => { shapes.push(...values.map(shape => ({ ...shape, parentId: 'page:main', typeName: 'shape' }))) },
     getViewportPageBounds: () => ({ minX: 0, minY: 0, maxX: 1200, maxY: 800, w: 1200, h: 800, center: { x: 600, y: 400 } }),
     getCurrentPageId: () => 'page:main', setCurrentPage: vi.fn(), select: vi.fn(), zoomToSelection: vi.fn(),
     getCurrentPageShapes: () => shapes, getShapePageBounds: () => ({ minX: 0, minY: 0, maxX: 0, maxY: 0 }),
-  }
-  stops.push(tldrawOf(component).props.onMount(editor))
-  return { component, shapes }
+  } as unknown as CanvasEditor
+  const editorRef = { current: ready ? editor : null }
+  // The host and canvas-element refs precede the adapter ref in StudioTlCanvas.
+  vi.mocked(useRef).mockReturnValueOnce({ current: null }).mockReturnValueOnce({ current: null }).mockReturnValueOnce(editorRef)
+  const component: any = (StudioTlCanvas as any)({ lang: 'zh' })
+  return { component, shapes, close: () => { editorRef.current = null } }
 }
 
 function dropEvent(raw = '', types = raw.length > 0 ? [GALLERY_IMAGE_MIME] : []) {
@@ -67,7 +67,7 @@ function stubWindowDragend() {
 
 describe('history canvas action wiring', () => {
   it('accepts a cold reference drag and reads the original only after the drop', async () => {
-    const c = mountedCanvas(), strings = new Map<string, string>()
+    const c = canvasUi(), strings = new Map<string, string>()
     let finish!: (blob: Blob) => void
     vi.mocked(fetchAttachmentBlob).mockReturnValue(new Promise(resolve => { finish = resolve }))
     const transfer = {
@@ -93,7 +93,7 @@ describe('history canvas action wiring', () => {
   })
 
   it.each([[], ['Files'], ['text/uri-list']].map(types => ({ types })))('does not intercept external drag-over types $types', ({ types }) => {
-    const c = mountedCanvas()
+    const c = canvasUi()
     const event = { dataTransfer: { types, dropEffect: 'none' }, preventDefault: vi.fn(), stopPropagation: vi.fn() }
     c.component.props.onDragOverCapture(event)
     expect(event.preventDefault).not.toHaveBeenCalled()
@@ -101,8 +101,8 @@ describe('history canvas action wiring', () => {
   })
 
   it('does not accept reference drags after the canvas unmounts', () => {
-    const c = mountedCanvas()
-    stops.pop()!()
+    const c = canvasUi()
+    c.close()
     const event = { dataTransfer: { types: [GALLERY_IMAGE_MIME] }, preventDefault: vi.fn(), stopPropagation: vi.fn() }
     c.component.props.onDragOverCapture(event)
     expect(event.preventDefault).not.toHaveBeenCalled()
@@ -124,8 +124,8 @@ describe('history canvas action wiring', () => {
     expect(fetchAttachmentBlob).not.toHaveBeenCalled()
   })
 
-  it('intercepts plugin image drops before tldraw can interpret them as a URL or a duplicate file', async () => {
-    const c = mountedCanvas()
+  it('intercepts internal image drops before the canvas host can treat them as a URL or duplicate file', async () => {
+    const c = canvasUi()
     const event = dropEvent(JSON.stringify({ galleryId: item.id, ...item }))
     c.component.props.onDropCapture(event)
     expect(event.preventDefault).toHaveBeenCalledOnce()
@@ -141,7 +141,7 @@ describe('history canvas action wiring', () => {
     { name: 'an external file drop', raw: '', types: ['Files'], intercepted: false },
     { name: 'a gallery drop carrying files', raw: JSON.stringify({ galleryId: item.id, ...item }), types: ['Files', GALLERY_IMAGE_MIME], intercepted: true },
   ])('dispatches window dragend for $name', async ({ raw, types, intercepted }) => {
-    const c = mountedCanvas(), dispatchEvent = stubWindowDragend()
+    const c = canvasUi(), dispatchEvent = stubWindowDragend()
     const event = dropEvent(raw, types)
     c.component.props.onDropCapture(event)
     expect(dispatchEvent).toHaveBeenCalledOnce()
@@ -155,13 +155,13 @@ describe('history canvas action wiring', () => {
   })
 
   it.each([{ types: [GALLERY_IMAGE_MIME] }, { types: [] }])('does not dispatch window dragend for drop types $types', ({ types }) => {
-    const c = mountedCanvas(), dispatchEvent = stubWindowDragend()
+    const c = canvasUi(), dispatchEvent = stubWindowDragend()
     c.component.props.onDropCapture(dropEvent('', types))
     expect(dispatchEvent).not.toHaveBeenCalled()
   })
 
-  it.each(['', 'bad json', '{}'])('leaves external files and non-plugin drops to the original tldraw handler', raw => {
-    const c = mountedCanvas(), event = dropEvent(raw)
+  it.each(['', 'bad json', '{}'])('does not intercept invalid or non-plugin drops', raw => {
+    const c = canvasUi(), event = dropEvent(raw)
     c.component.props.onDropCapture(event)
     expect(event.preventDefault).not.toHaveBeenCalled()
     expect(event.stopPropagation).not.toHaveBeenCalled()
@@ -169,11 +169,11 @@ describe('history canvas action wiring', () => {
   })
 
   it.each(['close', 'clear'])('does not finish a drop if the canvas is %s during loading', async action => {
-    const c = mountedCanvas()
+    const c = canvasUi()
     let finish!: (value: Blob) => void
     vi.mocked(fetchAttachmentBlob).mockReturnValue(new Promise(resolve => { finish = resolve }))
     c.component.props.onDropCapture(dropEvent(JSON.stringify({ galleryId: item.id, ...item })))
-    if (action === 'close') stops.pop()!()
+    if (action === 'close') c.close()
     else clearTlLandings()
     finish(new Blob(['png']))
     await new Promise(resolve => setTimeout(resolve, 0))
@@ -187,19 +187,20 @@ describe('history canvas action wiring', () => {
   })
 
   it('disables the action while the image is loading even if the canvas is ready', () => {
-    mountedCanvas()
+    stops.push(registerTlLandingConsumer(async () => true))
     const button: any = GalleryCanvasButton({ item, lang: 'en', disabled: true, onToast: vi.fn() })
     expect(button.props.disabled).toBe(true)
     expect(button.props.title).toBe('Wait for the image to load')
   })
 
   it('sends without triggering the card selection or preview click', async () => {
-    const c = mountedCanvas(), onToast = vi.fn(), stopPropagation = vi.fn()
+    const consume = vi.fn(async () => true), onToast = vi.fn(), stopPropagation = vi.fn()
+    stops.push(registerTlLandingConsumer(consume))
     const button: any = GalleryCanvasButton({ item, lang: 'zh', onToast })
     expect(button.props.disabled).toBeFalsy()
     button.props.onClick({ stopPropagation })
     expect(stopPropagation).toHaveBeenCalledOnce()
-    await vi.waitFor(() => expect(c.shapes).toHaveLength(1))
+    await vi.waitFor(() => expect(consume).toHaveBeenCalledWith([expect.objectContaining({ galleryId: item.id, attachment: item.attachment, prompt: item.prompt, model: item.model, onlyWhileCanvasOpen: true })]))
     expect(onToast).toHaveBeenCalledWith('已发送到画布')
   })
 
@@ -213,18 +214,28 @@ describe('history canvas action wiring', () => {
   })
 })
 
-describe('tldraw license wiring', () => {
-  it('passes the configured license key to the editor', () => {
-    const component: any = (StudioTlCanvas as any)({ lang: 'zh', licenseKey: 'tldraw-abc123' })
-    const editor = tldrawOf(component)
-    expect(editor.props.licenseKey).toBe('tldraw-abc123')
-    expect(editor.key).toBe('tldraw-abc123')
+describe('Fabric canvas host', () => {
+  it('renders a keyboard-focusable host, canvas element and initial loading status', () => {
+    const { component } = canvasUi(false)
+    expect(component.type).toBe('div')
+    expect(component.props.className).toBe('dsh-ig-fabric-canvas')
+    expect(component.props.tabIndex).toBe(0)
+    const host = component.props.children[0]
+    expect(host.props.className).toBe('canvas-editor-host')
+    expect(host.props.children.type).toBe('canvas')
+    expect(host.props.children.ref).toEqual({ current: null })
+    const loading = component.props.children.find((child: any) => child?.props?.role === 'status')
+    expect(loading.props.children).toBe('正在载入画布…')
+    expect(fetchAttachmentBlob).not.toHaveBeenCalled()
   })
 
-  it('leaves the license prop absent when no key is configured', () => {
-    const component: any = (StudioTlCanvas as any)({ lang: 'zh' })
-    const editor = tldrawOf(component)
-    expect(editor.props).not.toHaveProperty('licenseKey')
-    expect(editor.key).toBe('')
+  it('does not intercept internal drops before the adapter is ready', () => {
+    const { component } = canvasUi(false)
+    const event = dropEvent(JSON.stringify({ galleryId: item.id, ...item }))
+    component.props.onDragOverCapture(event)
+    component.props.onDropCapture(event)
+    expect(event.preventDefault).not.toHaveBeenCalled()
+    expect(event.stopPropagation).not.toHaveBeenCalled()
+    expect(fetchAttachmentBlob).not.toHaveBeenCalled()
   })
 })

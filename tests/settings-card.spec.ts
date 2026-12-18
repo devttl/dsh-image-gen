@@ -81,16 +81,12 @@ function formHarness(lang = 'zh', initialValue: Record<string, unknown> = { open
   const channelRow = () => elements(render()).find(element => element.props.className?.includes('dsh-ig-compat-channel-row'))
   const findChannel = (predicate: (element: Element) => boolean) => elements(channelRow()).find(predicate)
   // The card renders open on the plugin's own page now, so the provider row
-  // and the advanced section (proxy, tldraw license) still need clicks to expand.
+  // and the advanced section (proxy settings) still need clicks to expand.
   find(element => element.props.className === 'dsh-ig-provider-head').props.onClick()
   elements(render()).find(element => element.props['data-advanced-disclosure'] !== undefined)!.props.onClick()
   return {
     setKey, setSetting, hostSet,
     expand: () => find(element => element.props.className === 'dsh-ig-provider-head').props.onClick(),
-    expandAdvanced: () => {
-      const disclosure = elements(render()).find(element => element.props['data-advanced-disclosure'] !== undefined)!
-      if (disclosure.props['aria-expanded'] !== true) disclosure.props.onClick()
-    },
     cardText: () => text(render()),
     settingInput: (label: string) => {
       const field = elements(render()).find(element => element.type === 'label' && text(element).startsWith(label))!
@@ -169,96 +165,11 @@ describe('settings card credential actions', () => {
     expect(form.setSetting).not.toHaveBeenCalled()
   })
 
-  it.each(['zh', 'en'])('saves and reopens the tldraw license key in %s', async lang => {
-    const form = formHarness(lang)
-    const label = lang === 'zh' ? 'tldraw License Key' : 'tldraw license key'
-    expect(form.settingInput(label).props.value).toBe('')
-    form.settingInput(label).props.onChange({ target: { value: '  tldraw-abc123  ' } })
-    form.settingInput(label).props.onBlur()
-    await vi.waitFor(() => expect(form.setSetting).toHaveBeenCalledWith('tldrawLicenseKey', 'tldraw-abc123'))
-    hooks.values = []
-    form.expandAdvanced()
-    expect(form.settingInput(label).props.value).toBe('tldraw-abc123')
-    expect(form.cardText()).toContain(lang === 'zh' ? '约 5 秒后停止渲染' : 'stops rendering after about five seconds')
-  })
-
-  it('restores the saved tldraw license key when the host rejects the write', async () => {
-    const form = formHarness('zh', { tldrawLicenseKey: 'tldraw-saved' })
-    form.setSetting.mockRejectedValueOnce(new Error('license-write-rejected'))
-    form.settingInput('tldraw License Key').props.onChange({ target: { value: 'tldraw-other' } })
-    form.settingInput('tldraw License Key').props.onBlur()
-    await vi.waitFor(() => expect(form.cardText()).toContain('license-write-rejected'))
-    expect(form.settingInput('tldraw License Key').props.value).toBe('tldraw-saved')
-  })
-
-  it('keeps a newer tldraw license draft when a stale snapshot and save land later', async () => {
-    const form = formHarness('zh', { tldrawLicenseKey: 'tldraw-old' })
-    let resolveSave!: (value: boolean | void) => void
-    form.setSetting.mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve }))
-    const label = 'tldraw License Key'
-    form.settingInput(label).props.onChange({ target: { value: 'tldraw-a' } })
-    form.settingInput(label).props.onBlur()
-    expect(form.setSetting).toHaveBeenCalledWith('tldrawLicenseKey', 'tldraw-a')
-    // The user keeps typing while the first write is still in flight.
-    form.settingInput(label).props.onChange({ target: { value: 'tldraw-b' } })
-    // A host snapshot carrying the older submitted value must not win.
-    form.hostSet('tldrawLicenseKey', 'tldraw-a')
-    form.syncScope()
-    expect(form.settingInput(label).props.value).toBe('tldraw-b')
-    resolveSave(true)
-    await vi.waitFor(() => expect(form.cardText()).toContain('已保存'))
-    expect(form.settingInput(label).props.value).toBe('tldraw-b')
-  })
-
-  it('keeps a newer tldraw license draft when the earlier save fails', async () => {
-    const form = formHarness('zh', { tldrawLicenseKey: 'tldraw-old' })
-    let rejectSave!: (error: Error) => void
-    form.setSetting.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject }))
-    const label = 'tldraw License Key'
-    form.settingInput(label).props.onChange({ target: { value: 'tldraw-a' } })
-    form.settingInput(label).props.onBlur()
-    form.settingInput(label).props.onChange({ target: { value: 'tldraw-b' } })
-    rejectSave(new Error('license-write-rejected'))
-    await vi.waitFor(() => expect(form.cardText()).toContain('license-write-rejected'))
-    expect(form.settingInput(label).props.value).toBe('tldraw-b')
-  })
-
-  it('lets the newest of two in-flight tldraw license saves win', async () => {
-    const form = formHarness('zh', { tldrawLicenseKey: 'tldraw-old' })
-    const resolvers: Array<(value: boolean | void) => void> = []
-    form.setSetting.mockImplementation((_field: string, _value: unknown) => new Promise(resolve => { resolvers.push(resolve) }))
-    const label = 'tldraw License Key'
-    form.settingInput(label).props.onChange({ target: { value: 'tldraw-a' } })
-    form.settingInput(label).props.onBlur()
-    form.settingInput(label).props.onChange({ target: { value: 'tldraw-b' } })
-    form.settingInput(label).props.onBlur()
-    expect(form.setSetting).toHaveBeenNthCalledWith(1, 'tldrawLicenseKey', 'tldraw-a')
-    expect(form.setSetting).toHaveBeenNthCalledWith(2, 'tldrawLicenseKey', 'tldraw-b')
-    resolvers[0]!(true)
-    await new Promise(resolve => setTimeout(resolve, 0))
-    expect(form.settingInput(label).props.value).toBe('tldraw-b')
-    resolvers[1]!(true)
-    await vi.waitFor(() => expect(form.cardText()).toContain('已保存'))
-    expect(form.settingInput(label).props.value).toBe('tldraw-b')
-  })
-
-  it('adopts an external tldraw license change while the draft is untouched', () => {
-    const form = formHarness('zh', { tldrawLicenseKey: 'tldraw-a' })
-    const label = 'tldraw License Key'
-    expect(form.settingInput(label).props.value).toBe('tldraw-a')
-    form.hostSet('tldrawLicenseKey', 'tldraw-b')
-    form.syncScope()
-    expect(form.settingInput(label).props.value).toBe('tldraw-b')
-  })
-
-  it('writes a tldraw license key once when Enter is followed by blur', async () => {
-    const form = formHarness('zh')
-    const label = 'tldraw License Key'
-    form.settingInput(label).props.onChange({ target: { value: 'tldraw-abc123' } })
-    form.settingInput(label).props.onKeyDown({ key: 'Enter' })
-    form.settingInput(label).props.onBlur()
-    await vi.waitFor(() => expect(form.setSetting).toHaveBeenCalledTimes(1))
-    expect(form.setSetting).toHaveBeenCalledWith('tldrawLicenseKey', 'tldraw-abc123')
+  it.each(['zh', 'en'])('ignores a legacy canvas license setting in %s', lang => {
+    const form = formHarness(lang, { tldrawLicenseKey: 'legacy-key' })
+    expect(form.cardText()).not.toMatch(/tldraw|License Key|license key/)
+    expect(form.cardText()).toContain(lang === 'zh' ? '高级设置' : 'Advanced')
+    expect(form.setSetting).not.toHaveBeenCalled()
   })
 
   it('keeps unsaved provider drafts when a proxy-only snapshot lands', () => {

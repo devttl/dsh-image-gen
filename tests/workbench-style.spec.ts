@@ -1,23 +1,21 @@
 /**
  * Layout rules behind #130. They are plain CSS strings, so these tests pin the
- * rule text itself; the behaviour was reproduced in Chromium with tldraw 5.3.0.
+ * rule text itself and the Fabric canvas interaction surface.
  */
 import { describe, expect, it } from 'vitest'
 import { PLUGIN_STYLE } from '../src/client/plugin-style.js'
 import { STUDIO_STYLE } from '../src/client/studio-style.js'
+import { CANVAS_CSS } from '../src/client/tl/canvas-css.js'
 
 describe('workbench styles (#130)', () => {
-  it('keeps the reduced-motion override off the tldraw canvas', () => {
-    // tldraw moves one shared tooltip anchor between buttons; with its
-    // transitions flattened the tooltip stayed at stale coordinates, often
-    // the window's top-left corner.
+  it('keeps canvas pointer behavior out of the reduced-motion override', () => {
     const rule = /@media\(prefers-reduced-motion:reduce\)\{([^{]+)\{/.exec(STUDIO_STYLE)?.[1]
-    expect(rule).toBe('.dsh-ig-workbench :not(.dsh-ig-tl-canvas,.dsh-ig-tl-canvas *)')
+    expect(rule).toBe('.dsh-ig-workbench :not(.dsh-ig-fabric-canvas,.dsh-ig-fabric-canvas *)')
   })
 
-  it('never wraps a canvas toolbar label, and hides labels in a compact column', () => {
-    expect(STUDIO_STYLE).toContain('.dsh-ig-canvas-toolbar button,.dsh-ig-status-badge{white-space:nowrap;flex-shrink:0}')
-    expect(STUDIO_STYLE).toContain('.dsh-ig-canvas-toolbar.is-compact button>span')
+  it('provides a vertical toolbar and visible active tool state', () => {
+    expect(CANVAS_CSS).toContain('.dsh-ig-canvas-toolbar{position:absolute')
+    expect(CANVAS_CSS).toContain('.dsh-ig-canvas-toolbar button[aria-pressed=true]')
   })
 
   it('lets the gallery toolbar wrap instead of overlapping', () => {

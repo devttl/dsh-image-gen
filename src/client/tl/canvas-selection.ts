@@ -1,10 +1,10 @@
-import type { Editor, TLShape } from 'tldraw'
+import type { CanvasEditor, CanvasShape } from './fabric-editor.js'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { CANVAS_ASSET_ROUTE } from '../../shared.js'
 
 /** Bound raster dimensions before exporting; large multi-image PNGs get a
  * JPEG preview instead of being silently discarded. Originals are separate. */
-export async function exportSelectionPreview(editor: Editor, shapes: TLShape[], maxBytes: number, signal: AbortSignal): Promise<string> {
+export async function exportSelectionPreview(editor: CanvasEditor, shapes: CanvasShape[], maxBytes: number, signal: AbortSignal): Promise<string> {
   const bounds = editor.getSelectionPageBounds()
   const scale = Math.min(1, 2048 / Math.max(1, (bounds?.w ?? 2048) + 32, (bounds?.h ?? 2048) + 32))
   const attempts = [
@@ -35,9 +35,8 @@ export async function readCanvasImageLimit(signal: AbortSignal): Promise<number>
 
 export interface CanvasOriginalCacheEntry { src: string | null; attachment: ImageAttachmentRef }
 
-/** Use tldraw's resolver for IndexedDB-backed imports, not just asset.props.src.
- * Upload each original once per mount/source, with individual byte limits. */
-export async function syncCanvasOriginal(editor: Editor, shape: TLShape, maxBytes: number, signal: AbortSignal, cache: Map<string, CanvasOriginalCacheEntry>): Promise<ImageAttachmentRef> {
+/** Resolve the persisted canvas asset source and upload each original once per source. */
+export async function syncCanvasOriginal(editor: CanvasEditor, shape: CanvasShape, maxBytes: number, signal: AbortSignal, cache: Map<string, CanvasOriginalCacheEntry>): Promise<ImageAttachmentRef> {
   if (shape.type !== 'image' || shape.props.assetId === null) throw new Error('original-unavailable')
   const asset = editor.getAsset(shape.props.assetId)
   if (asset?.type !== 'image') throw new Error('original-unavailable')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { TLAssetId, TLImageShape } from 'tldraw'
+import type { TLAssetId, TLImageShape } from '../src/client/tl/fabric-editor.js'
 import { canvasCommitBlocker, canvasEditedImageShape, parseCanvasUploadPayload, parseStudioGeneratePayload, waitWithAbort } from '../src/client/tl/canvas-erase.js'
 
 const attachment = {
