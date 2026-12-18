@@ -18,6 +18,7 @@ import {
   Info,
   LoaderCircle,
   PanelLeft,
+  PanelLeftClose,
   PanelRight,
   PanelRightClose,
   PencilLine,
@@ -128,7 +129,7 @@ const COPY = {
     newGeneration: '新建生成', new: '新建',
     configuredCount: 'API 已配置 · {count}', unconfiguredStatus: 'API 未配置', providerStatus: '云端提供商与模型状态',
     configuredSplit: 'API {api} · 订阅 {sub}', subSignedIn: '已登录', subSignedOut: '未登录',
-    expandSidebar: '展开最近生成', slimRail: '收窄为缩略图条', expandRail: '展开最近生成栏',
+    collapseSidebar: '折叠最近生成', expandSidebar: '展开最近生成',
     collapseGenerate: '折叠生成面板', expandGenerate: '展开生成面板', generatePanel: '生成面板',
     findInspiration: '找灵感',
     infiniteCanvasHint: '无限画布与侧边栏会话联动，才是完整功能。打开 DSH 右侧边栏的「图像工作台」即可解锁。',
@@ -169,7 +170,7 @@ const COPY = {
     newGeneration: 'New generation', new: 'New',
     configuredCount: 'API configured · {count}', unconfiguredStatus: 'Not configured', providerStatus: 'Provider & Model Status',
     configuredSplit: 'API {api} · Sub {sub}', subSignedIn: 'Signed in', subSignedOut: 'Signed out',
-    expandSidebar: 'Expand recent list', slimRail: 'Slim thumbnail strip', expandRail: 'Expand recent list',
+    collapseSidebar: 'Collapse sidebar', expandSidebar: 'Expand recent list',
     collapseGenerate: 'Collapse generate panel', expandGenerate: 'Expand generate panel', generatePanel: 'Generate',
     findInspiration: 'Find inspiration',
     infiniteCanvasHint: 'The infinite canvas is at its best when linked with the sidebar conversation. Open Image Studio from the DSH right sidebar to unlock the full experience.',
@@ -237,7 +238,6 @@ export const StudioView: FC<{
   const [editPromptFolder, setEditPromptFolder] = useState('')
   const [movingFav, setMovingFav] = useState<{ kind: 'prompt', id: string, folderId: string | undefined } | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [railSlim, setRailSlim] = useState(true)
   /** Manual-only collapse for the right generate form; the form stays put in
    *  narrow seats because it is the primary generation surface. Starts folded
    *  when the studio opens straight into the infinite canvas. */
@@ -1687,30 +1687,22 @@ export const StudioView: FC<{
 
   return (
     <section ref={workbenchRootRef} className="dsh-ig-workbench" aria-label={t('title')}>
-      <div className={`dsh-ig-workbench-grid ${sidebarCollapsed ? 'is-sidebar-collapsed' : ''} ${generateCollapsed ? 'is-generate-collapsed' : ''} ${railSlim && !sidebarCollapsed ? 'is-rail-slim' : ''}`}>
+      <div className={`dsh-ig-workbench-grid ${sidebarCollapsed ? 'is-sidebar-collapsed' : ''} ${generateCollapsed ? 'is-generate-collapsed' : ''}`}>
         {!sidebarCollapsed && (
           <aside className="dsh-ig-recent-panel">
             <div className="dsh-ig-panel-title">
-              {!railSlim && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span>{railTab === 'recent' ? t('recent') : t('railTabFavorites')}</span>
-                  <span className="dsh-ig-count-badge">{railTab === 'recent' ? items.length : (items.filter(item => item.isFavorite).length + favPrompts.length)}</span>
-                </div>
-              )}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                <button
-                  type="button"
-                  className="dsh-ig-collapse-btn dsh-ig-slim-toggle"
-                  onClick={() => {
-                    railToggledByUserRef.current = true
-                    if (!railSlim && railTab === 'favorites') setRailTab('recent')
-                    setRailSlim(!railSlim)
-                  }}
-                  title={railSlim ? t('expandRail') : t('slimRail')}
-                >
-                  {railSlim ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
-                </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span>{railTab === 'recent' ? t('recent') : t('railTabFavorites')}</span>
+                <span className="dsh-ig-count-badge">{railTab === 'recent' ? items.length : (items.filter(item => item.isFavorite).length + favPrompts.length)}</span>
               </div>
+              <button
+                type="button"
+                className="dsh-ig-collapse-btn"
+                onClick={() => { railToggledByUserRef.current = true; setSidebarCollapsed(true) }}
+                title={t('collapseSidebar')}
+              >
+                <PanelLeftClose size={15} />
+              </button>
             </div>
             <div className="dsh-ig-rail-tabs" role="tablist">
               <button
@@ -1725,7 +1717,7 @@ export const StudioView: FC<{
                 role="tab"
                 aria-selected={railTab === 'favorites'}
                 className={`dsh-ig-rail-tab ${railTab === 'favorites' ? 'is-active' : ''}`}
-                onClick={() => { setRailTab('favorites'); setRailSlim(false) }}
+                onClick={() => setRailTab('favorites')}
               >{t('railTabFavorites')}</button>
             </div>
             {railTab === 'recent' ? (

@@ -10,12 +10,6 @@ body[data-ds-dark-theme] .dsh-ig-workbench{--ig-danger:#f08c8c;--ig-warn:#e5b76a
 .dsh-ig-workbench-grid.is-sidebar-collapsed{grid-template-columns:minmax(0,1fr) minmax(286px,340px)}
 .dsh-ig-workbench-grid.is-generate-collapsed{grid-template-columns:minmax(190px,238px) minmax(0,1fr)}
 .dsh-ig-workbench-grid.is-sidebar-collapsed.is-generate-collapsed{grid-template-columns:minmax(0,1fr)}
-.dsh-ig-workbench-grid.is-rail-slim{grid-template-columns:84px minmax(0,1fr) minmax(286px,340px)}
-.dsh-ig-workbench-grid.is-rail-slim.is-generate-collapsed{grid-template-columns:84px minmax(0,1fr)}
-.dsh-ig-workbench-grid.is-rail-slim .dsh-ig-recent-panel .dsh-ig-rail-tabs{display:none}
-.dsh-ig-workbench-grid.is-rail-slim .dsh-ig-recent-panel .dsh-ig-panel-title{padding:0 4px;justify-content:center}
-.dsh-ig-workbench-grid.is-rail-slim .dsh-ig-load-more{display:none}
-.dsh-ig-workbench-grid.is-rail-slim .dsh-ig-recent-scroll{padding:6px}
 .dsh-ig-recent-panel,.dsh-ig-generate-panel{min-width:0;min-height:0;overflow:hidden;background:var(--ig-bg-panel)}.dsh-ig-recent-panel{display:flex;flex-direction:column;border-right:1px solid var(--ig-line)}
 .dsh-ig-panel-title{height:var(--ig-header-h);flex:0 0 var(--ig-header-h);padding:0 12px 0 14px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--ig-line);font-size:13px;font-weight:650}
 .dsh-ig-count-badge{font-size:11px;min-width:22px;text-align:center;padding:2px 6px;border-radius:999px;background:var(--ig-soft);color:var(--ig-fg-3);font-weight:500}
@@ -238,8 +232,6 @@ body[data-ds-dark-theme] .dsh-ig-workbench{--ig-danger:#f08c8c;--ig-warn:#e5b76a
 .dsh-ig-page-in-sidebar .dsh-ig-workbench-grid.is-sidebar-collapsed{grid-template-columns:minmax(0,1fr) minmax(206px,264px)}
 .dsh-ig-page-in-sidebar .dsh-ig-workbench-grid.is-generate-collapsed{grid-template-columns:minmax(150px,190px) minmax(0,1fr)}
 .dsh-ig-page-in-sidebar .dsh-ig-workbench-grid.is-sidebar-collapsed.is-generate-collapsed{grid-template-columns:minmax(0,1fr)}
-.dsh-ig-page-in-sidebar .dsh-ig-workbench-grid.is-rail-slim{grid-template-columns:64px minmax(0,1fr) minmax(206px,264px)}
-.dsh-ig-page-in-sidebar .dsh-ig-workbench-grid.is-rail-slim.is-generate-collapsed{grid-template-columns:64px minmax(0,1fr)}
 .dsh-ig-field-grid.is-output-grid{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
 .dsh-ig-page-in-sidebar .dsh-ig-recent-item{min-width:0}
 .dsh-ig-page-in-sidebar .dsh-ig-generate-panel .dsh-ig-field-grid{grid-template-columns:1fr}
