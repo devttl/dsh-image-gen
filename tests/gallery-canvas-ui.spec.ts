@@ -14,7 +14,7 @@ vi.mock('react', async original => ({ ...await original<typeof import('react')>(
   useEffect: vi.fn(),
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
 }))
-vi.mock('tldraw', () => ({ Tldraw: () => null, DefaultToolbar: () => null, DefaultStylePanel: () => null, createShapeId: (id: string) => `shape:${id}` }))
+vi.mock('tldraw', () => ({ Tldraw: () => null, DefaultToolbar: () => null, DefaultStylePanel: () => null, SelectionForegroundOverlayUtil: class { isActive() { return false } render() {} }, createShapeId: (id: string) => `shape:${id}` }))
 vi.mock('../src/client/tl/tl-brand-theme.js', () => ({ applyBrandTheme: vi.fn(), syncTldrawThemeWithHost: () => vi.fn() }))
 vi.mock('../src/client/tl/canvas-sync.js', () => ({ startCanvasSync: () => Object.assign(vi.fn(), { retry: vi.fn() }) }))
 vi.mock('../src/client/image-cache.js', () => ({ fetchAttachmentBlob: vi.fn(), clearAttachmentCache: vi.fn() }))

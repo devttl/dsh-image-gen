@@ -21,6 +21,7 @@ import { startCanvasSync, type CanvasSyncStatus } from './canvas-sync.js'
 import { clearTlLandings, getTlLandingGeneration, registerTlLandingConsumer, type TlLandingItem } from './tl-canvas-bridge.js'
 import { GALLERY_IMAGE_MIME, readGalleryImageDrop } from './gallery-image-transfer.js'
 import { CanvasEraseInFront, CanvasEraseTargetContext, notifyCanvasEraseClear, type CanvasEraseTarget } from './canvas-erase.js'
+import { CanvasSelectionForegroundOverlayUtil } from './canvas-selection-overlay.js'
 
 /**
  * Infinite canvas surface for the Studio workbench, backed by tldraw.
@@ -277,6 +278,7 @@ export async function landTlItems(editor: Editor, items: readonly TlLandingItem[
 }
 
 const TL_COMPONENTS = { Toolbar: StudioToolbar, StylePanel: StudioStylePanel, InFrontOfTheCanvas: CanvasEraseInFront }
+const TL_OVERLAY_UTILS = [CanvasSelectionForegroundOverlayUtil]
 
 export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; licenseKey?: string | undefined; editTarget?: CanvasEraseTarget | undefined }> = memo(function StudioTlCanvas({ lang = 'zh', licenseKey, editTarget }) {
   // tldraw 5.3.0 reads licenseKey once when LicenseProvider mounts; it has no
@@ -396,6 +398,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; licenseKey?: string | unde
           persistenceKey="dsh-image-gen-workbench-v1"
           sessionId={sessionId}
           components={TL_COMPONENTS}
+          overlayUtils={TL_OVERLAY_UTILS}
           onMount={onMount}
           {...(initialLicenseKey === undefined || initialLicenseKey.length === 0 ? {} : { licenseKey: initialLicenseKey })}
         />
