@@ -1,17 +1,85 @@
 export const CANVAS_CSS = String.raw`
-.dsh-ig-fabric-canvas{position:absolute;inset:0;overflow:hidden;background-color:var(--ig-canvas-bg,#f8fafc);background-image:radial-gradient(var(--ig-canvas-dot,#cbd5e1) .7px,transparent .7px);background-size:24px 24px;background-position:0 0;outline:none;touch-action:none}
+/* Fabric canvas surface: chrome intentionally mirrors the original tldraw workbench. */
+.dsh-ig-fabric-canvas{position:relative;flex:1 1 0;width:100%;height:0;min-height:0;overflow:hidden;background-color:var(--ig-canvas-bg,#f8fafc);background-image:radial-gradient(var(--ig-canvas-dot,#cbd5e1) .7px,transparent .7px);background-size:24px 24px;background-position:0 0;outline:none;touch-action:none;isolation:isolate}
 .dsh-ig-fabric-canvas canvas{display:block}
 .dsh-ig-fabric-canvas .canvas-editor-host{position:absolute;inset:0;overflow:hidden}
 .dsh-ig-fabric-canvas .canvas-editor-host .canvas-container{position:absolute!important;inset:0;margin:0!important}
-.dsh-ig-canvas-toolbar{position:absolute;z-index:20;top:12px;left:12px;display:flex;flex-direction:column;gap:4px;max-height:calc(100% - 24px);overflow:auto;padding:6px;border:1px solid var(--ig-line,#dbe2ea);border-radius:12px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 4px 18px #0f172a18}
-.dsh-ig-canvas-toolbar button{display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer}
-.dsh-ig-canvas-toolbar button:hover{background:var(--ig-hover,#f1f5f9)}
-.dsh-ig-canvas-toolbar button[aria-pressed=true]{background:#dbeafe;color:#1d4ed8}
-.dsh-ig-canvas-toolbar button:disabled{opacity:.38;cursor:default}
-.dsh-ig-canvas-toolbar [role=separator]{height:1px;margin:3px 2px;background:var(--ig-line,#dbe2ea)}
-.dsh-ig-canvas-toolbar select{max-width:112px;width:40px;height:30px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:center}.dsh-ig-canvas-toolbar select:focus-visible{outline:2px solid #2563eb}.dsh-ig-canvas-toolbar select[aria-label='画布页面'],.dsh-ig-canvas-toolbar select[aria-label='Canvas page']{width:100%;max-width:112px;text-align:left}.dsh-ig-fabric-canvas.is-dark .dsh-ig-canvas-toolbar button[aria-pressed=true],body[data-ds-dark-theme] .dsh-ig-fabric-canvas .dsh-ig-canvas-toolbar button[aria-pressed=true]{background:#1e3a5f;color:#bfdbfe}
-.dsh-ig-canvas-warning{position:absolute;z-index:30;top:12px;right:12px;max-width:min(480px,calc(100% - 100px));padding:9px 12px;border:1px solid #f59e0b66;border-radius:10px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 8px #0001;font-size:12px}
 .dsh-ig-fabric-canvas .upper-canvas{touch-action:none}
 .dsh-ig-fabric-canvas.is-dark,body[data-ds-dark-theme] .dsh-ig-fabric-canvas{--ig-canvas-bg:#111827;--ig-canvas-dot:#334155}
-.dsh-ig-canvas-sync-status{bottom:16px;left:60px}
+
+/* Left tool rail */
+.dsh-ig-fabric-canvas .dsh-ig-fabric-rail{position:absolute;z-index:25;left:14px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;width:48px;height:auto;min-height:0;max-height:calc(100% - 170px);overflow:visible;padding:5px 6px;border:1px solid var(--ig-line,#e2e8f0);border-radius:12px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 10px rgba(15,23,42,.08);scrollbar-width:none}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-rail::-webkit-scrollbar{display:none}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-rail button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer;transition:background .12s,color .12s}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-rail button:hover{background:var(--ig-hover,#f1f5f9)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-rail button[aria-pressed=true]{background:#dbeafe;color:#1d4ed8}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-rail button:disabled{opacity:.38;cursor:default}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-shape-wrap{position:relative;display:flex;align-items:center;justify-content:center}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-shape-popover{position:absolute;z-index:70;left:calc(100% + 14px);bottom:0;top:auto;display:grid;grid-template-columns:repeat(4,34px);gap:4px;padding:8px;border:1px solid var(--ig-line,#e2e8f0);border-radius:12px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 10px 30px rgba(15,23,42,.16)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-shape-popover button{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-shape-popover button:hover{background:var(--ig-hover,#f1f5f9)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-shape-popover button[aria-checked=true]{background:#dbeafe;color:#1d4ed8}
+
+/* Top-left page and history toolbar */
+.dsh-ig-fabric-canvas .dsh-ig-fabric-topbar{position:absolute;z-index:30;top:14px;left:14px;display:flex;align-items:center;gap:2px;height:44px;padding:0 6px;border:1px solid var(--ig-line,#e2e8f0);border-radius:12px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 10px rgba(15,23,42,.08)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer;transition:background .12s,color .12s}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn:hover{background:var(--ig-hover,#f1f5f9)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn:disabled{opacity:.35;cursor:default}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn[aria-pressed=true],.dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn[aria-expanded=true]{background:#dbeafe;color:#1d4ed8}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-page-btn{display:inline-flex;align-items:center;gap:4px;max-width:150px;height:32px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-page-btn:hover{background:var(--ig-hover,#f1f5f9)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-page-btn>span{overflow:hidden;text-overflow:ellipsis}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-divider{width:1px;height:22px;margin:0 4px;background:var(--ig-line,#e2e8f0);flex:none}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-menu-wrap{position:relative;display:inline-flex;align-items:center}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-popover{position:absolute;z-index:60;display:flex;flex-direction:column;gap:2px;min-width:168px;padding:6px;border:1px solid var(--ig-line,#e2e8f0);border-radius:10px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 10px 30px rgba(15,23,42,.16)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-page-menu{top:calc(100% + 8px);left:0}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-more-menu{top:calc(100% + 8px);right:0;left:auto}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-popover button{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 9px;border:0;border-radius:7px;background:transparent;color:inherit;font-size:12.5px;text-align:left;cursor:pointer;white-space:nowrap}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-popover button:hover{background:var(--ig-hover,#f1f5f9)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-popover button.is-active{background:#eff6ff;color:#2563eb;font-weight:600}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-popover button:disabled{opacity:.38;cursor:default}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-popover-sep{height:1px;margin:4px 2px;background:var(--ig-line,#e2e8f0)}
+
+/* Right style panel */
+.dsh-ig-fabric-canvas .dsh-ig-fabric-style-panel{position:absolute;z-index:25;top:14px;right:14px;display:flex;flex-direction:column;gap:10px;width:176px;padding:12px;border:1px solid var(--ig-line,#e2e8f0);border-radius:12px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 10px rgba(15,23,42,.08)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-palette{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;justify-items:center}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-color-btn{position:relative;width:24px;height:24px;padding:0;border:2px solid transparent;border-radius:50%;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(15,23,42,.14);transition:transform .12s}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-color-btn:hover{transform:scale(1.1)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-color-btn[aria-pressed=true]{border-color:#2563eb;box-shadow:0 0 0 2px #dbeafe,inset 0 0 0 1px rgba(15,23,42,.14)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-slider{-webkit-appearance:none;appearance:none;width:100%;height:22px;margin:0;background:transparent;cursor:pointer}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-slider::-webkit-slider-runnable-track{height:3px;border-radius:999px;background:#2563eb}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-slider::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6.5px;border:2px solid #2563eb;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.22)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-slider::-moz-range-track{height:3px;border-radius:999px;background:#2563eb}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-slider::-moz-range-thumb{width:16px;height:16px;border:2px solid #2563eb;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.22)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-style-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;justify-items:center}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-style-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:7px;background:transparent;color:inherit;cursor:pointer;transition:background .12s,color .12s}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-style-btn:hover{background:var(--ig-hover,#f1f5f9)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-style-btn[aria-pressed=true]{background:#dbeafe;color:#1d4ed8}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-glyph{display:block;width:16px;height:16px;box-sizing:border-box;border:1.5px solid currentColor;border-radius:3px}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-glyph.is-fill-none{background:transparent}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-glyph.is-fill-semi{background:linear-gradient(135deg,currentColor 0 50%,transparent 50% 100%)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-glyph.is-fill-solid{background:currentColor}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-glyph.is-fill-pattern{background:repeating-linear-gradient(45deg,currentColor 0 1.5px,transparent 1.5px 4px)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-glyph.is-dash-solid,.dsh-ig-fabric-canvas .dsh-ig-fabric-glyph.is-dash-draw{width:18px;height:0;border:0;border-top:2px solid currentColor;border-radius:0}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-glyph.is-dash-dashed{width:18px;height:0;border:0;border-top:2px dashed currentColor;border-radius:0}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-glyph.is-dash-dotted{width:18px;height:0;border:0;border-top:2px dotted currentColor;border-radius:0}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-size-row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-size-btn{height:28px;padding:0;border:0;border-radius:7px;background:transparent;color:inherit;font-size:12px;font-weight:600;cursor:pointer;transition:background .12s,color .12s}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-size-btn:hover{background:var(--ig-hover,#f1f5f9)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-size-btn[aria-pressed=true]{background:#dbeafe;color:#1d4ed8}
+
+/* Bottom-left zoom control */
+.dsh-ig-fabric-canvas .dsh-ig-fabric-zoom{position:absolute;z-index:30;left:14px;bottom:14px}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-zoom-btn{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 12px;border:1px solid var(--ig-line,#e2e8f0);border-radius:10px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 10px rgba(15,23,42,.08);font-size:12px;font-weight:600;cursor:pointer}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-zoom-btn:hover{background:var(--ig-hover,#f1f5f9)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-zoom-menu{left:0;bottom:calc(100% + 8px);top:auto;min-width:150px}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-zoom-menu button{justify-content:flex-start}
+
+/* Notices stay clear of the floating chrome. */
+.dsh-ig-fabric-canvas .dsh-ig-canvas-warning{position:absolute;z-index:40;top:68px;left:50%;transform:translateX(-50%);max-width:min(480px,calc(100% - 260px));padding:9px 12px;border:1px solid #f59e0b66;border-radius:10px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 8px #0001;font-size:12px}
+.dsh-ig-fabric-canvas .dsh-ig-canvas-sync-status{position:absolute;z-index:45;bottom:18px;left:110px;right:14px;display:flex;align-items:center;justify-content:center;gap:8px;max-width:560px;margin:auto;padding:7px 12px;border:1px solid var(--ig-line,#e2e8f0);border-radius:10px;background:var(--ig-bg,#fff);color:var(--ig-fg-2,#64748b);box-shadow:0 2px 8px #0001;font-size:12px;pointer-events:none}
+.dsh-ig-fabric-canvas .dsh-ig-canvas-sync-status[data-phase='error']{color:var(--ig-danger,#b63737);border-color:rgba(239,68,68,.4)}
+.dsh-ig-fabric-canvas .dsh-ig-canvas-sync-status button{pointer-events:auto;flex:none;border:1px solid currentColor;border-radius:6px;padding:3px 9px;background:transparent;color:inherit;cursor:pointer}
+
+.dsh-ig-fabric-canvas.is-dark .dsh-ig-fabric-rail button[aria-pressed=true],.dsh-ig-fabric-canvas.is-dark .dsh-ig-fabric-shape-popover button[aria-checked=true],.dsh-ig-fabric-canvas.is-dark .dsh-ig-fabric-style-btn[aria-pressed=true],.dsh-ig-fabric-canvas.is-dark .dsh-ig-fabric-size-btn[aria-pressed=true],.dsh-ig-fabric-canvas.is-dark .dsh-ig-fabric-icon-btn[aria-pressed=true],.dsh-ig-fabric-canvas.is-dark .dsh-ig-fabric-icon-btn[aria-expanded=true],body[data-ds-dark-theme] .dsh-ig-fabric-canvas .dsh-ig-fabric-rail button[aria-pressed=true],body[data-ds-dark-theme] .dsh-ig-fabric-canvas .dsh-ig-fabric-shape-popover button[aria-checked=true],body[data-ds-dark-theme] .dsh-ig-fabric-canvas .dsh-ig-fabric-style-btn[aria-pressed=true],body[data-ds-dark-theme] .dsh-ig-fabric-canvas .dsh-ig-fabric-size-btn[aria-pressed=true],body[data-ds-dark-theme] .dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn[aria-pressed=true],body[data-ds-dark-theme] .dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn[aria-expanded=true]{background:#1e3a5f;color:#bfdbfe}
 `

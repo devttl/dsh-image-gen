@@ -1,5 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FC } from 'react'
-import { ArrowDownToLine, ArrowRight, Circle, FilePlus2, Hand, MousePointer2, Pencil, Redo2, RectangleHorizontal, Shapes, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronRight, Circle, Copy, Diamond, Eraser, Frame, Hand, Hexagon, ImagePlus, Maximize, Menu, Minus, MoreHorizontal, MousePointer2, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Shapes, Star, Trash2, Triangle, Type, Undo2 } from 'lucide-react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { blobToDataUrl } from '../browser-image-utils.js'
 import { clearAttachmentCache, fetchAttachmentBlob } from '../image-cache.js'
@@ -131,27 +131,88 @@ export async function landTlItems(editor: CanvasEditor, items: readonly TlLandin
 }
 
 const TOOL_BUTTONS = [
-  ['select', MousePointer2, '选择'], ['hand', Hand, '平移'], ['draw', Pencil, '画笔'],
-  ['rectangle', RectangleHorizontal, '矩形'], ['ellipse', Circle, '椭圆'], ['arrow', ArrowRight, '箭头'], ['text', Type, '文字'], ['note', Shapes, '便签'],
+  ['select', MousePointer2, '选择', 'Select'], ['hand', Hand, '平移', 'Pan'], ['draw', Pencil, '画笔', 'Draw'],
+  ['arrow', ArrowRight, '箭头', 'Arrow'], ['text', Type, '文字', 'Text'], ['note', Shapes, '便签', 'Note'],
 ] as const
+const SHAPE_TOOLS = [
+  ['rectangle', RectangleHorizontal, '矩形', 'Rectangle'], ['ellipse', Circle, '椭圆', 'Ellipse'],
+  ['triangle', Triangle, '三角形', 'Triangle'], ['diamond', Diamond, '菱形', 'Diamond'],
+  ['hexagon', Hexagon, '六边形', 'Hexagon'], ['pill', Pill, '胶囊', 'Pill'],
+  ['parallelogram', RectangleHorizontal, '平行四边形', 'Parallelogram'], ['star', Star, '星形', 'Star'],
+  ['pentagon', Pentagon, '五边形', 'Pentagon'], ['line', Minus, '直线', 'Line'],
+] as const
+const CANVAS_PALETTE = [
+  { name: '黑色', en: 'Black', hex: '#1e293b' }, { name: '灰色', en: 'Grey', hex: '#737b89' },
+  { name: '红色', en: 'Red', hex: '#ef4444' }, { name: '粉色', en: 'Pink', hex: '#ec4899' },
+  { name: '蓝色', en: 'Blue', hex: '#2563eb' }, { name: '青色', en: 'Cyan', hex: '#06b6d4' },
+  { name: '橙色', en: 'Orange', hex: '#f97316' }, { name: '黄色', en: 'Yellow', hex: '#eab308' },
+  { name: '绿色', en: 'Green', hex: '#16a34a' }, { name: '黄绿色', en: 'Lime', hex: '#84cc16' },
+  { name: '紫色', en: 'Violet', hex: '#8b5cf6' }, { name: '白色', en: 'White', hex: '#ffffff' },
+] as const
+const FILL_STYLES = [
+  ['none', '轮廓', 'Outline'], ['semi', '半透明', 'Translucent'], ['solid', '实心', 'Solid'], ['pattern', '纹理', 'Pattern'],
+] as const
+const DASH_STYLES = [
+  ['solid', '实线', 'Solid'], ['dashed', '虚线', 'Dashed'], ['dotted', '点线', 'Dotted'], ['draw', '手绘', 'Draw'],
+] as const
+const SIZE_STYLES = [['S', 2], ['M', 4], ['L', 8], ['XL', 14]] as const
+const COLOR_ALIASES: Record<string, string> = {
+  black: '#1e293b', grey: '#737b89', red: '#ef4444', blue: '#2563eb', green: '#16a34a', yellow: '#eab308', violet: '#8b5cf6', white: '#ffffff',
+}
+function normalizeColor(value: unknown): string {
+  const raw = String(value ?? 'black').trim().toLowerCase()
+  return COLOR_ALIASES[raw] ?? raw
+}
 
 export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTarget | undefined }> = memo(function StudioTlCanvas({ lang = 'zh', editTarget }) {
   const hostRef = useRef<HTMLDivElement | null>(null), elementRef = useRef<HTMLCanvasElement | null>(null)
   const editorRef = useRef<CanvasEditor | null>(null), syncRef = useRef<(() => void) | null>(null), retrySync = useRef<() => void>(() => {})
   const [editor, setEditor] = useState<CanvasEditor | null>(null), [syncStatus, setSyncStatus] = useState<CanvasSyncStatus>({ phase: 'idle', count: 0 })
-  const [landingError, setLandingError] = useState(false), [initializing, setInitializing] = useState(true), [canvasError, setCanvasError] = useState(''), [warnings, setWarnings] = useState<string[]>([])
+  const [landingError, setLandingError] = useState(false), [initializing, setInitializing] = useState(true), [canvasError, setCanvasError] = useState(''), [persistenceError, setPersistenceError] = useState(''), [warnings, setWarnings] = useState<string[]>([])
   const [eraseSessionActive, setEraseSessionActive] = useState(false)
+  const [mainMenuOpen, setMainMenuOpen] = useState(false), [pageMenuOpen, setPageMenuOpen] = useState(false)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false), [zoomMenuOpen, setZoomMenuOpen] = useState(false), [shapeMenuOpen, setShapeMenuOpen] = useState(false)
+  const imageInputRef = useRef<HTMLInputElement | null>(null)
   const editTargetRef = useRef<CanvasEraseTarget | undefined>(editTarget)
   useEffect(() => { editTargetRef.current = editTarget }, [editTarget])
   const eraseContextValue = useMemo(() => ({ lang, editTarget, editTargetRef, sessionActive: eraseSessionActive, setSessionActive: setEraseSessionActive }), [lang, editTarget, eraseSessionActive])
   const version = useSyncExternalStore(editor?.subscribe ?? (() => () => {}), editor?.getVersion ?? (() => 0), editor?.getVersion ?? (() => 0))
   const selected = editor?.getSelectedShapeIds().length ?? 0
+  const selectedShapes = editor?.getSelectedShapes() ?? []
+  const primaryShape = selectedShapes[0]
+  const instanceStyles = editor?.getInstanceState().stylesForNextShape ?? {}
+  const activeColor = normalizeColor(primaryShape?.props.color ?? instanceStyles.color)
+  const activeFill = String(primaryShape?.props.fill ?? instanceStyles.fill ?? 'none')
+  const activeDash = String(primaryShape?.props.dash ?? instanceStyles.dash ?? 'solid')
+  const activeStrokeWidth = Number(primaryShape?.props.strokeWidth ?? instanceStyles.size ?? 3)
+  const activeSize = SIZE_STYLES.reduce((best, candidate) => Math.abs(candidate[1] - activeStrokeWidth) < Math.abs(best[1] - activeStrokeWidth) ? candidate : best, SIZE_STYLES[0])[0]
+  const currentPage = editor?.getPages().find(page => page.id === editor.getCurrentPageId()) ?? editor?.getPages()[0]
+  const zoomPercent = Math.round((editor?.getZoomLevel() ?? 1) * 100)
   const onError = useCallback((error: unknown) => { console.error('[dsh-image-gen] Fabric canvas error:', error); setCanvasError(lang === 'en' ? 'Canvas failed to load. Your saved canvas data was left untouched; retry by reopening this view.' : '画布加载失败，已保留原有数据；请重新打开此视图重试。') }, [lang])
+  useEffect(() => {
+    if (!mainMenuOpen && !pageMenuOpen && !moreMenuOpen && !zoomMenuOpen && !shapeMenuOpen) return
+    const closeMenus = (event: PointerEvent): void => {
+      const target = event.target
+      if (target instanceof Element && target.closest('.dsh-ig-fabric-menu-wrap, .dsh-ig-fabric-zoom, .dsh-ig-fabric-shape-wrap')) return
+      setMainMenuOpen(false); setPageMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false)
+    }
+    window.addEventListener('pointerdown', closeMenus)
+    return () => window.removeEventListener('pointerdown', closeMenus)
+  }, [mainMenuOpen, pageMenuOpen, moreMenuOpen, zoomMenuOpen, shapeMenuOpen])
 
   useEffect(() => {
     const element = elementRef.current, host = hostRef.current
     if (!element || !host) return
-    const instance = new CanvasEditor(element, onError)
+    const instance = new CanvasEditor(element, onError, error => {
+      if (error === null) {
+        setPersistenceError('')
+        return
+      }
+      console.error('[dsh-image-gen] Canvas persistence error:', error)
+      setPersistenceError(lang === 'en'
+        ? 'Canvas changes could not be saved locally. Check browser storage space and try again.'
+        : '画布更改无法保存到本地，请检查浏览器存储空间后重试。')
+    })
     let active = true, stopLanding = () => {}, stopSync = () => {}
     const onKeyDown = (event: KeyboardEvent) => instance.handleKeyDown(event)
     const onKeyUp = (event: KeyboardEvent) => instance.handleKeyUp(event)
@@ -193,30 +254,121 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
   const statusText = lang === 'en'
     ? syncStatus.phase === 'ready' ? `Selection ready · ${syncStatus.count} objects` : syncStatus.phase === 'preparing' ? `Preparing selection · ${syncStatus.count} objects…` : 'Selection sync failed'
     : syncStatus.phase === 'ready' ? `选区已就绪 · ${syncStatus.count} 个元素` : syncStatus.phase === 'preparing' ? `正在准备选区 · ${syncStatus.count} 个元素…` : '选区同步失败'
-  const setTool = (tool: string) => editor?.setCurrentTool(tool)
+  const setTool = (tool: string) => { editor?.setCurrentTool(tool); setShapeMenuOpen(false) }
   const text = (zh: string, en: string) => lang === 'en' ? en : zh
-  const setColor = (color: string) => {
-    if (!editor) return
-    editor.setStyleForNextShapes('color', color)
-    editor.run(() => { for (const shape of editor.getSelectedShapes().filter(shape => !shape.isLocked)) editor.updateShape({ id: shape.id, props: { color } }) })
+  const applyStyle = (style: string, value: unknown): void => { editor?.applyStyle(style, value) }
+  const handleImageFiles = async (files: File[]): Promise<void> => {
+    const current = editorRef.current ?? editor
+    const imageFiles = files.filter(file => file.type.startsWith('image/'))
+    if (!current || !imageFiles.length) return
+    try {
+      const assets: CanvasAsset[] = []
+      const shapes: any[] = []
+      const viewport = current.getViewportPageBounds()
+      const startX = viewport.center.x - 180, startY = viewport.center.y - 120
+      for (const [index, file] of imageFiles.entries()) {
+        const src = await blobToDataUrl(file)
+        const element = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const image = new Image()
+          image.onload = () => resolve(image)
+          image.onerror = () => reject(new Error('image-load-failed'))
+          image.src = src
+        })
+        const naturalW = element.naturalWidth || 512, naturalH = element.naturalHeight || 512
+        const scale = Math.min(1, 360 / Math.max(naturalW, naturalH))
+        const w = Math.max(1, Math.round(naturalW * scale)), h = Math.max(1, Math.round(naturalH * scale))
+        const assetId = `asset:upload-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`
+        const name = file.name || `image-${index + 1}`
+        assets.push({ id: assetId, typeName: 'asset', type: 'image', meta: {}, props: { name, src, w: naturalW, h: naturalH, mimeType: file.type || 'image/png', isAnimated: file.type === 'image/gif', fileSize: file.size } })
+        shapes.push({ type: 'image', x: startX + index * 24, y: startY + index * 24, props: { assetId, w, h }, meta: { name } })
+      }
+      current.createAssets(assets)
+      current.createShapes(shapes)
+      current.setCurrentTool('select')
+    } catch (error) {
+      console.warn('[dsh-image-gen] image upload failed:', error)
+    }
   }
-  const toolbar = editor && <div className="dsh-ig-canvas-toolbar" aria-label={text('画布工具', 'Canvas tools')}>
-    {TOOL_BUTTONS.map(([tool, Icon, title]) => <button key={tool} type="button" title={lang === 'en' ? ({ select: 'Select', hand: 'Pan', draw: 'Draw', rectangle: 'Rectangle', ellipse: 'Ellipse', arrow: 'Arrow', text: 'Text', note: 'Note' } as Record<string, string>)[tool] : title} aria-label={title} aria-pressed={editor.getCurrentToolId() === tool} onClick={() => setTool(tool)}><Icon size={16}/></button>)}
-    <select aria-label={text('画笔粗细', 'Brush size')} title={text('画笔粗细', 'Brush size')} defaultValue="3" onChange={event => editor.setBrushWidth(Number(event.target.value))}><option value="2">S</option><option value="4">M</option><option value="8">L</option><option value="14">XL</option></select>
-    <select aria-label={text('颜色', 'Color')} title={text('颜色', 'Color')} defaultValue="black" onChange={event => setColor(event.target.value)}><option value="black">●</option><option value="red">●</option><option value="blue">●</option><option value="green">●</option><option value="yellow">●</option><option value="violet">●</option></select>
-    <div role="separator"/>
-    <select aria-label={text('画布页面', 'Canvas page')} title={text('画布页面', 'Canvas page')} value={editor.getCurrentPageId()} onChange={event => editor.setCurrentPage(event.target.value)}>
-      {editor.getPages().map((page, index) => <option key={page.id} value={page.id}>{page.name || String(index + 1)}</option>)}
-    </select>
-    <button type="button" title={text('新建页面', 'Add page')} aria-label={text('新建页面', 'Add page')} onClick={() => editor.addPage()}><FilePlus2 size={16}/></button>
-    <div role="separator"/>
-    <button type="button" title={text('撤销', 'Undo')} aria-label={text('撤销', 'Undo')} onClick={() => editor.undo()}><Undo2 size={16}/></button>
-    <button type="button" title={text('重做', 'Redo')} aria-label={text('重做', 'Redo')} onClick={() => editor.redo()}><Redo2 size={16}/></button>
-    <button type="button" title={text('缩小', 'Zoom out')} aria-label={text('缩小', 'Zoom out')} onClick={() => editor.zoomBy(0.8)}><ZoomOut size={16}/></button>
-    <button type="button" title={text('放大', 'Zoom in')} aria-label={text('放大', 'Zoom in')} onClick={() => editor.zoomBy(1.25)}><ZoomIn size={16}/></button>
-    <button type="button" title={text('适合内容', 'Fit content')} aria-label={text('适合内容', 'Fit content')} onClick={() => editor.zoomToFit()}><ArrowDownToLine size={16}/></button>
-    <button type="button" title={text('删除选中项', 'Delete selection')} aria-label={text('删除选中项', 'Delete selection')} disabled={!selected || eraseSessionActive} onClick={() => editor.deleteShapes(editor.getSelectedShapes().filter(shape => !shape.isLocked).map(shape => shape.id))}><Trash2 size={16}/></button>
-  </div>
+  const toolbar = editor && <>
+    <div className="dsh-ig-fabric-topbar" role="toolbar" aria-label={text('画布工具栏', 'Canvas toolbar')}>
+      <div className="dsh-ig-fabric-menu-wrap">
+        <button type="button" className="dsh-ig-fabric-icon-btn" title={text('画布菜单', 'Canvas menu')} aria-label={text('画布菜单', 'Canvas menu')} aria-expanded={mainMenuOpen} onClick={() => { setMainMenuOpen(value => !value); setPageMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}><Menu size={18}/></button>
+        {mainMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-page-menu">
+          <button type="button" onClick={() => { editor.addPage(); setMainMenuOpen(false) }}><Plus size={14}/>{text('新建页面', 'New page')}</button>
+          <button type="button" disabled={editor.getPages().length < 2} onClick={() => { editor.deletePage(editor.getCurrentPageId()); setMainMenuOpen(false) }}><Trash2 size={14}/>{text('删除当前页面', 'Delete current page')}</button>
+          <div className="dsh-ig-fabric-popover-sep"/>
+          <button type="button" onClick={() => { editor.zoomToFit(); setMainMenuOpen(false) }}><Maximize size={14}/>{text('适合内容', 'Fit content')}</button>
+          <button type="button" onClick={() => { editor.setZoom(1); setMainMenuOpen(false) }}><span style={{ width: 14, textAlign: 'center', fontSize: 10, fontWeight: 700 }}>1:1</span>{text('重置缩放', 'Reset zoom')}</button>
+          <button type="button" onClick={() => { editor.select(...editor.getCurrentPageShapes().filter(shape => !shape.isLocked).map(shape => shape.id)); setMainMenuOpen(false) }}><MousePointer2 size={14}/>{text('全选', 'Select all')}</button>
+          <button type="button" onClick={() => { editor.selectNone(); setMainMenuOpen(false) }}>{text('取消选择', 'Deselect')}</button>
+        </div>}
+      </div>
+      <div className="dsh-ig-fabric-menu-wrap">
+        <button type="button" className="dsh-ig-fabric-page-btn" title={text('画布页面', 'Canvas page')} aria-label={text('选择页面', 'Select page')} aria-expanded={pageMenuOpen} onClick={() => { setPageMenuOpen(value => !value); setMainMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}>
+          <span>{currentPage?.name || `${text('页面', 'Page')} 1`}</span><ChevronDown size={14}/>
+        </button>
+        {pageMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-page-menu">
+          {editor.getPages().map((page, index) => <button key={page.id} type="button" className={page.id === editor.getCurrentPageId() ? 'is-active' : ''} onClick={() => { editor.setCurrentPage(page.id); setPageMenuOpen(false) }}>{page.name || `${text('页面', 'Page')} ${index + 1}`}</button>)}
+          <div className="dsh-ig-fabric-popover-sep"/>
+          <button type="button" onClick={() => { editor.addPage(); setPageMenuOpen(false) }}><Plus size={14}/>{text('新建页面', 'New page')}</button>
+          <button type="button" disabled={editor.getPages().length < 2} onClick={() => { editor.deletePage(editor.getCurrentPageId()); setPageMenuOpen(false) }}><Trash2 size={14}/>{text('删除当前页面', 'Delete current page')}</button>
+        </div>}
+      </div>
+      <div className="dsh-ig-fabric-divider"/>
+      <button type="button" className="dsh-ig-fabric-icon-btn" title={text('撤销', 'Undo')} aria-label={text('撤销', 'Undo')} disabled={!editor.canUndo()} onClick={() => editor.undo()}><Undo2 size={16}/></button>
+      <button type="button" className="dsh-ig-fabric-icon-btn" title={text('重做', 'Redo')} aria-label={text('重做', 'Redo')} disabled={!editor.canRedo()} onClick={() => editor.redo()}><Redo2 size={16}/></button>
+      <button type="button" className="dsh-ig-fabric-icon-btn" title={text('删除选中项', 'Delete selection')} aria-label={text('删除选中项', 'Delete selection')} disabled={!selected || eraseSessionActive} onClick={() => editor.deleteShapes(editor.getSelectedShapes().filter(shape => !shape.isLocked).map(shape => shape.id))}><Trash2 size={16}/></button>
+      <button type="button" className="dsh-ig-fabric-icon-btn" title={text('复制选中项', 'Duplicate selection')} aria-label={text('复制选中项', 'Duplicate selection')} disabled={!selected} onClick={() => editor.duplicateSelection()}><Copy size={16}/></button>
+      <div className="dsh-ig-fabric-menu-wrap">
+        <button type="button" className="dsh-ig-fabric-icon-btn" title={text('更多', 'More')} aria-label={text('更多', 'More')} aria-expanded={moreMenuOpen} onClick={() => { setMoreMenuOpen(value => !value); setMainMenuOpen(false); setPageMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}><MoreHorizontal size={17}/></button>
+        {moreMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-more-menu">
+          <button type="button" disabled={!selected} onClick={() => { editor.duplicateSelection(); setMoreMenuOpen(false) }}><Copy size={14}/>{text('复制选中项', 'Duplicate selection')}</button>
+          <button type="button" disabled={!selected || eraseSessionActive} onClick={() => { editor.deleteShapes(editor.getSelectedShapes().filter(shape => !shape.isLocked).map(shape => shape.id)); setMoreMenuOpen(false) }}><Trash2 size={14}/>{text('删除选中项', 'Delete selection')}</button>
+          <div className="dsh-ig-fabric-popover-sep"/>
+          <button type="button" onClick={() => { editor.select(...editor.getCurrentPageShapes().filter(shape => !shape.isLocked).map(shape => shape.id)); setMoreMenuOpen(false) }}><MousePointer2 size={14}/>{text('全选', 'Select all')}</button>
+          <button type="button" onClick={() => { editor.selectNone(); setMoreMenuOpen(false) }}>{text('取消选择', 'Deselect')}</button>
+        </div>}
+      </div>
+    </div>
+    <aside className="dsh-ig-fabric-style-panel" aria-label={text('样式', 'Style')}>
+      <div className="dsh-ig-fabric-palette" role="group" aria-label={text('颜色', 'Color')}>
+        {CANVAS_PALETTE.map(color => <button key={color.hex} type="button" className="dsh-ig-fabric-color-btn" style={{ backgroundColor: color.hex }} title={lang === 'en' ? color.en : color.name} aria-label={lang === 'en' ? color.en : color.name} aria-pressed={activeColor === color.hex} onClick={() => applyStyle('color', color.hex)} />)}
+      </div>
+      <input className="dsh-ig-fabric-slider" type="range" min={1} max={20} step={1} value={Math.min(20, Math.max(1, activeStrokeWidth))} aria-label={text('描边粗细', 'Stroke width')} title={text('描边粗细', 'Stroke width')} onChange={event => applyStyle('strokeWidth', Number(event.target.value))} />
+      <div className="dsh-ig-fabric-divider"/>
+      <div className="dsh-ig-fabric-style-grid" role="group" aria-label={text('填充样式', 'Fill style')}>
+        {FILL_STYLES.map(([value, zh, en]) => <button key={value} type="button" className="dsh-ig-fabric-style-btn" title={lang === 'en' ? en : zh} aria-label={lang === 'en' ? en : zh} aria-pressed={activeFill === value} onClick={() => applyStyle('fill', value)}><span className={`dsh-ig-fabric-glyph is-fill-${value}`}/></button>)}
+      </div>
+      <div className="dsh-ig-fabric-style-grid" role="group" aria-label={text('描边样式', 'Stroke style')}>
+        {DASH_STYLES.map(([value, zh, en]) => <button key={value} type="button" className="dsh-ig-fabric-style-btn" title={lang === 'en' ? en : zh} aria-label={lang === 'en' ? en : zh} aria-pressed={activeDash === value} onClick={() => applyStyle('dash', value)}><span className={`dsh-ig-fabric-glyph is-dash-${value}`}/></button>)}
+      </div>
+      <div className="dsh-ig-fabric-size-row" role="group" aria-label={text('粗细', 'Size')}>
+        {SIZE_STYLES.map(([label, value]) => <button key={label} type="button" className="dsh-ig-fabric-size-btn" title={`${label} · ${value}px`} aria-label={`${label} · ${value}px`} aria-pressed={activeSize === label} onClick={() => applyStyle('strokeWidth', value)}>{label}</button>)}
+      </div>
+    </aside>
+    <div className="dsh-ig-fabric-rail" role="toolbar" aria-label={text('画布工具', 'Canvas tools')}>
+      {TOOL_BUTTONS.slice(0, 3).map(([tool, Icon, title, enTitle]) => <button key={tool} type="button" title={lang === 'en' ? enTitle : title} aria-label={lang === 'en' ? enTitle : title} aria-pressed={editor.getCurrentToolId() === tool} onClick={() => setTool(tool)}><Icon size={18}/></button>)}
+      <button type="button" title={text('橡皮擦', 'Eraser')} aria-label={text('橡皮擦', 'Eraser')} aria-pressed={editor.getCurrentToolId() === 'erase'} onClick={() => setTool('erase')}><Eraser size={18}/></button>
+      {TOOL_BUTTONS.slice(3).map(([tool, Icon, title, enTitle]) => <button key={tool} type="button" title={lang === 'en' ? enTitle : title} aria-label={lang === 'en' ? enTitle : title} aria-pressed={editor.getCurrentToolId() === tool} onClick={() => setTool(tool)}><Icon size={18}/></button>)}
+      <button type="button" title={text('添加图片', 'Add image')} aria-label={text('添加图片', 'Add image')} onClick={() => { setShapeMenuOpen(false); imageInputRef.current?.click() }}><ImagePlus size={18}/></button>
+      <button type="button" title={text('画框', 'Frame')} aria-label={text('画框', 'Frame')} aria-pressed={editor.getCurrentToolId() === 'frame'} onClick={() => setTool('frame')}><Frame size={18}/></button>
+      <div className="dsh-ig-fabric-shape-wrap">
+        <button type="button" title={text('更多工具', 'More tools')} aria-label={text('更多工具', 'More tools')} aria-expanded={shapeMenuOpen} onClick={() => { setShapeMenuOpen(value => !value); setMainMenuOpen(false); setPageMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false) }}><ChevronRight size={18}/></button>
+        {shapeMenuOpen && <div className="dsh-ig-fabric-shape-popover" role="menu" aria-label={text('更多形状', 'More shapes')}>
+          {SHAPE_TOOLS.map(([tool, Icon, zh, en]) => <button key={tool} type="button" role="menuitemradio" aria-checked={editor.getCurrentToolId() === tool} title={lang === 'en' ? en : zh} aria-label={lang === 'en' ? en : zh} onClick={() => setTool(tool)}><Icon size={19}/></button>)}
+        </div>}
+      </div>
+    </div>
+    <div className="dsh-ig-fabric-zoom">
+      <button type="button" className="dsh-ig-fabric-zoom-btn" title={text('缩放', 'Zoom')} aria-label={text('缩放', 'Zoom')} aria-expanded={zoomMenuOpen} onClick={() => { setZoomMenuOpen(value => !value); setMainMenuOpen(false); setPageMenuOpen(false); setMoreMenuOpen(false); setShapeMenuOpen(false) }}><span>{zoomPercent}%</span><ChevronRight size={14}/></button>
+      {zoomMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-zoom-menu">
+        <button type="button" onClick={() => { editor.zoomBy(1.25); setZoomMenuOpen(false) }}><Plus size={14}/>{text('放大', 'Zoom in')}</button>
+        <button type="button" onClick={() => { editor.zoomBy(0.8); setZoomMenuOpen(false) }}><Minus size={14}/>{text('缩小', 'Zoom out')}</button>
+        <button type="button" onClick={() => { editor.zoomToFit(); setZoomMenuOpen(false) }}><Maximize size={14}/>{text('适合内容', 'Fit content')}</button>
+        <button type="button" onClick={() => { editor.setZoom(1); setZoomMenuOpen(false) }}><span style={{ width: 14, textAlign: 'center', fontSize: 10, fontWeight: 700 }}>100</span>{text('重置缩放', 'Reset zoom')}</button>
+      </div>}
+    </div>
+  </>
 
   return <div ref={hostRef} tabIndex={0} className={`dsh-ig-fabric-canvas${typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? ' is-dark' : ''}`} onDragOverCapture={event => {
     if (!editorRef.current || !event.dataTransfer.types.includes(GALLERY_IMAGE_MIME)) return
@@ -230,10 +382,11 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
     void landTlItems(current, [item], () => editorRef.current === current && generation === getTlLandingGeneration(), () => setLandingError(true)).catch(error => { setLandingError(true); console.warn('[dsh-image-gen] history image drop failed:', error) })
   }}>
     <div className="canvas-editor-host"><canvas ref={elementRef}/></div>
+    <input ref={imageInputRef} type="file" accept="image/*" multiple hidden onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void handleImageFiles(files) }} />
     {toolbar}
     {initializing && <div className="dsh-ig-canvas-empty" role="status">{text('正在载入画布…', 'Loading canvas…')}</div>}
-    {(landingError || syncStatus.phase !== 'idle' || canvasError) && <div className="dsh-ig-canvas-sync-status" data-phase={canvasError || landingError ? 'error' : syncStatus.phase} role="status" aria-live="polite">
-      <span>{canvasError || (landingError ? text('无法读取原图，请重新加载图片后重试。', 'Could not read the original image. Reload it and try again.') : <>{statusText}{syncStatus.phase === 'error' ? `: ${syncError(syncStatus.error, lang)}` : ''}</>)}</span>
+    {(landingError || syncStatus.phase !== 'idle' || canvasError || persistenceError) && <div className="dsh-ig-canvas-sync-status" data-phase={canvasError || landingError || persistenceError ? 'error' : syncStatus.phase} role="status" aria-live="polite">
+      <span>{canvasError || persistenceError || (landingError ? text('无法读取原图，请重新加载图片后重试。', 'Could not read the original image. Reload it and try again.') : <>{statusText}{syncStatus.phase === 'error' ? `: ${syncError(syncStatus.error, lang)}` : ''}</>)}</span>
       {!landingError && !canvasError && syncStatus.phase === 'error' && <button type="button" onClick={() => retrySync.current()}>{text('重试', 'Retry')}</button>}
     </div>}
     {warnings.length > 0 && <div className="dsh-ig-canvas-warning" role="status">{text(`旧画布已迁移；${warnings.length} 项不支持的内容已保留在旧数据中。`, `${warnings.length} unsupported legacy items were retained in the old canvas data.`)}</div>}

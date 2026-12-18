@@ -13,9 +13,13 @@ describe('workbench styles (#130)', () => {
     expect(rule).toBe('.dsh-ig-workbench :not(.dsh-ig-fabric-canvas,.dsh-ig-fabric-canvas *)')
   })
 
-  it('provides a vertical toolbar and visible active tool state', () => {
-    expect(CANVAS_CSS).toContain('.dsh-ig-canvas-toolbar{position:absolute')
-    expect(CANVAS_CSS).toContain('.dsh-ig-canvas-toolbar button[aria-pressed=true]')
+  it('provides the Fabric tool rail, top bar, style panel and zoom control without overriding the workbench toolbar', () => {
+    expect(CANVAS_CSS).toContain('.dsh-ig-fabric-canvas .dsh-ig-fabric-rail{position:absolute')
+    expect(CANVAS_CSS).toContain('.dsh-ig-fabric-canvas .dsh-ig-fabric-rail button[aria-pressed=true]')
+    expect(CANVAS_CSS).toContain('.dsh-ig-fabric-canvas .dsh-ig-fabric-topbar{position:absolute')
+    expect(CANVAS_CSS).toContain('.dsh-ig-fabric-canvas .dsh-ig-fabric-style-panel{position:absolute')
+    expect(CANVAS_CSS).toContain('.dsh-ig-fabric-canvas .dsh-ig-fabric-zoom{position:absolute')
+    expect(CANVAS_CSS).not.toContain('.dsh-ig-canvas-toolbar')
   })
 
   it('lets the gallery toolbar wrap instead of overlapping', () => {

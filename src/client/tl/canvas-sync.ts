@@ -151,13 +151,14 @@ function summarize(editor: CanvasEditor): CanvasSummary {
 }
 
 /**
- * Selection identity key: sorted shape ids joined with '|', 'none' when the
- * selection is empty. Both the hot listener path and `summarize()` call this
- * one function, so the two can never disagree on "did the selection change".
+ * Selection identity key: a JSON encoding of sorted shape ids. Unlike a
+ * delimiter-joined string this remains injective even if an id contains the
+ * delimiter (or other punctuation). Both the hot listener path and
+ * `summarize()` call this one function, so the two can never disagree on
+ * "did the selection change".
  */
 function selectionKeyOf(editor: CanvasEditor): string {
-  const ids = editor.getSelectedShapeIds().map(String).sort().join('|')
-  return ids.length === 0 ? 'none' : ids
+  return JSON.stringify(editor.getSelectedShapeIds().map(String).sort()) ?? '[]'
 }
 
 /**

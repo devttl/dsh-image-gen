@@ -1,5 +1,5 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react'
-import { ActiveSelection, Canvas, Ellipse, FabricImage, FabricObject, IText, Line, Path, PencilBrush, Point, Polygon, Rect, StaticCanvas, util } from 'fabric'
+import { ActiveSelection, Canvas, Ellipse, FabricImage, FabricObject, Group, IText, Line, Path, PencilBrush, Point, Polygon, Rect, StaticCanvas, Textbox, util } from 'fabric'
 import { canvasBounds, createShapeId, type CanvasAsset, type CanvasAssetId, type CanvasBounds, type CanvasCreateShape, type CanvasDocument, type CanvasPage, type CanvasShape, type CanvasShapeId } from './canvas-model.js'
 import { loadCanvasDocument, saveCanvasDocument, subscribeCanvasDocument } from './canvas-persistence.js'
 import { findAlphaBounds, type NormalizedAlphaBounds } from './image-alpha-bounds.js'
@@ -20,6 +20,19 @@ const colors: Record<string, string> = { red: '#ef4444', blue: '#2563eb', black:
 const emptyDocument = (): CanvasDocument => ({ version: 1, shapes: [], assets: [], pages: [{ id: 'page:main', name: 'Page 1' }] })
 const copy = <T,>(value: T): T => structuredClone(value)
 const shapeColor = (shape: CanvasShape): string => colors[shape.props.color ?? 'black'] ?? shape.props.color ?? '#1e293b'
+function withAlpha(color: string, alpha: number): string {
+  if (/^#[0-9a-f]{6}$/i.test(color)) return `${color}${Math.round(alpha * 255).toString(16).padStart(2, '0')}`
+  if (/^#[0-9a-f]{3}$/i.test(color)) return `#${color[1]}${color[1]}${color[2]}${color[2]}${color[3]}${color[3]}${Math.round(alpha * 255).toString(16).padStart(2, '0')}`
+  return color
+}
+function shapeFill(shape: CanvasShape): string {
+  const fill = shape.props.fill
+  if (!fill || fill === 'none') return 'transparent'
+  if (fill === 'solid') return shapeColor(shape)
+  if (fill === 'semi') return withAlpha(shapeColor(shape), 0.35)
+  if (fill === 'pattern') return withAlpha(shapeColor(shape), 0.65)
+  return String(fill)
+}
 function plainText(value: unknown): string {
   if (typeof value === 'string') return value
   if (!value || typeof value !== 'object') return ''
@@ -73,11 +86,16 @@ export class CanvasEditor {
   private panStart: { point: Point; transform: number[] } | null = null
   private spaceDown = false
   private dragging = false
+  private erasing = false
+  private previewObject: FabricObject | null = null
+  private previewVersion = 0
   private alphaCache = new WeakMap<HTMLImageElement, NormalizedAlphaBounds | null>()
   private errorListener: (error: unknown) => void
+  private persistenceStatusListener: (error: unknown | null) => void
 
-  constructor(element: HTMLCanvasElement, onError: (error: unknown) => void = console.warn) {
+  constructor(element: HTMLCanvasElement, onError: (error: unknown) => void = console.warn, onPersistenceStatus: (error: unknown | null) => void = error => { if (error !== null) onError(error) }) {
     this.errorListener = onError
+    this.persistenceStatusListener = onPersistenceStatus
     this.canvas = new Canvas(element, { preserveObjectStacking: true, selection: true, fireRightClick: false, stopContextMenu: true, enableRetinaScaling: true })
     FabricObject.ownDefaults.borderColor = '#2563eb'
     FabricObject.ownDefaults.cornerColor = '#ffffff'
@@ -132,7 +150,12 @@ export class CanvasEditor {
     this.persistTimer = setTimeout(() => {
       this.persistTimer = undefined
       const snapshot = copy(this.document)
-      this.saveQueue = this.saveQueue.then(() => saveCanvasDocument(snapshot, this.id)).catch(this.errorListener)
+      this.saveQueue = this.saveQueue.then(() => saveCanvasDocument(snapshot, this.id)).then(() => {
+        this.persistenceStatusListener(null)
+      }).catch(error => {
+        this.persistenceStatusListener(error)
+        this.errorListener(error)
+      })
     }, 250)
   }
   private remember(): void {
@@ -159,6 +182,8 @@ export class CanvasEditor {
   }
   isReplayingHistory(): boolean { return this.replaying }
   clearHistory(): void { this.undoStack = []; this.redoStack = [] }
+  canUndo(): boolean { return this.undoStack.length > 0 }
+  canRedo(): boolean { return this.redoStack.length > 0 }
   getCurrentPageId(): string { return this.pageId }
   getPages(): CanvasPage[] { return this.document.pages }
   addPage(): void {
@@ -195,7 +220,7 @@ export class CanvasEditor {
         id: input.id ?? createShapeId(), typeName: 'shape', type: input.type, x: input.x ?? 0, y: input.y ?? 0,
         rotation: input.rotation ?? 0, parentId: input.parentId ?? this.pageId, index: input.index ?? `${Date.now()}-${this.document.shapes.length}`,
         isLocked: input.isLocked ?? false, opacity: input.opacity ?? this.nextOpacity, meta: copy(input.meta ?? {}),
-        props: { w: 200, h: 120, assetId: null, crop: null, flipX: false, flipY: false, scale: 1, color: String(this.styles.color), fill: String(this.styles.fill), strokeWidth: Number(this.styles.size), ...input.props },
+        props: { w: 200, h: 120, assetId: null, crop: null, flipX: false, flipY: false, scale: 1, color: String(this.styles.color), fill: String(this.styles.fill), dash: String(this.styles.dash ?? 'solid'), strokeWidth: Number(this.styles.size), ...input.props },
       }
       this.document.shapes.push(shape)
       for (const handler of this.hooks.create) handler(shape, 'user')
@@ -229,9 +254,14 @@ export class CanvasEditor {
   getSelectedShapes(): CanvasShape[] { return this.selectedIds.map(id => this.getShape(id)).filter((shape): shape is CanvasShape => !!shape) }
   getCurrentToolId(): string { return this.tool }
   setCurrentTool(tool: string): void {
+    if (tool !== this.tool) {
+      this.gestureStart = null
+      this.clearGesturePreview()
+    }
     this.tool = tool; this.canvas.isDrawingMode = tool === 'draw' || tool === 'highlight'
     this.canvas.selection = tool === 'select'; this.canvas.skipTargetFind = tool !== 'select'
     this.canvas.defaultCursor = tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : 'crosshair'
+    if (tool !== 'erase') this.erasing = false
     if (this.canvas.isDrawingMode) {
       const brush = new PencilBrush(this.canvas); brush.color = colors[String(this.styles.color)] ?? String(this.styles.color)
       brush.width = Number(this.styles.size) || 3; this.canvas.freeDrawingBrush = brush
@@ -244,8 +274,21 @@ export class CanvasEditor {
   updateInstanceState(state: { stylesForNextShape?: Record<string, unknown>; isGridMode?: boolean }, _options?: unknown): void { if (state.stylesForNextShape) this.styles = state.stylesForNextShape; this.emit(false) }
   setStyleForNextShapes(style: string, value: unknown, _options?: unknown): void { this.styles[style] = value; if (this.canvas.isDrawingMode) this.setCurrentTool(this.tool) }
   setOpacityForNextShapes(value: number, _options?: unknown): void { this.nextOpacity = value }
-  setBrushWidth(value: number): void { this.styles.size = value; if (this.canvas.freeDrawingBrush) this.canvas.freeDrawingBrush.width = value }
-  complete(): void { this.gestureStart = null; this.panStart = null; this.dragging = false; this.setCurrentTool('select') }
+  setBrushWidth(value: number): void { this.styles.size = value; if (this.canvas.freeDrawingBrush) this.canvas.freeDrawingBrush.width = value; this.emit(false) }
+  applyStyle(style: string, value: unknown): void {
+    if (style === 'strokeWidth') this.setBrushWidth(Number(value))
+    else if (style === 'color' || style === 'fill' || style === 'dash') this.setStyleForNextShapes(style, value)
+    else if (style === 'opacity') this.setOpacityForNextShapes(Number(value))
+    const selected = this.getSelectedShapes().filter(shape => !shape.isLocked)
+    if (!selected.length) return
+    this.run(() => {
+      for (const shape of selected) {
+        if (style === 'opacity') this.updateShape({ id: shape.id, opacity: Number(value) })
+        else this.updateShape({ id: shape.id, props: { [style]: value } })
+      }
+    })
+  }
+  complete(): void { this.gestureStart = null; this.panStart = null; this.dragging = false; this.clearGesturePreview(); this.setCurrentTool('select') }
   getZoomLevel(): number { return this.canvas.getZoom() }
   getViewportScreenBounds(): CanvasBounds { return canvasBounds(0, 0, this.canvas.width, this.canvas.height) }
   getViewportPageBounds(): CanvasBounds {
@@ -270,6 +313,12 @@ export class CanvasEditor {
   zoomToSelection(_options?: unknown): void { const b = this.getSelectionPageBounds(); if (b) this.zoomToBounds(b) }
   zoomToFit(): void { const b = union(this.getCurrentPageShapes().map(s => this.getShapePageBounds(s.id)).filter((v): v is CanvasBounds => !!v)); if (b) this.zoomToBounds(b); else this.setCamera({ x: 0, y: 0, z: 1 }) }
   zoomBy(factor: number): void { this.canvas.zoomToPoint(new Point(this.canvas.width / 2, this.canvas.height / 2), Math.min(8, Math.max(0.02, this.getZoomLevel() * factor))); this.document.camera = { x: this.canvas.viewportTransform[4]!, y: this.canvas.viewportTransform[5]!, z: this.getZoomLevel() }; this.viewportChanged(); this.persist() }
+  setZoom(level: number): void {
+    const next = Math.min(8, Math.max(0.02, Number.isFinite(level) ? level : 1))
+    this.canvas.zoomToPoint(new Point(this.canvas.width / 2, this.canvas.height / 2), next)
+    this.document.camera = { x: this.canvas.viewportTransform[4]!, y: this.canvas.viewportTransform[5]!, z: this.getZoomLevel() }
+    this.viewportChanged(); this.persist()
+  }
   resize(width: number, height: number): void { this.canvas.setDimensions({ width: Math.max(1, width), height: Math.max(1, height) }); this.viewportChanged() }
   private viewportChanged(): void {
     const container = this.canvas.wrapperEl.parentElement?.parentElement
@@ -278,8 +327,84 @@ export class CanvasEditor {
   }
   private removeObject(id: string): void { this.renderVersions.set(id, (this.renderVersions.get(id) ?? 0) + 1); const object = this.objects.get(id); if (object) { this.reflecting = true; this.canvas.remove(object); this.reflecting = false; this.objects.delete(id) } }
   private reflectAll(): void {
+    this.gestureStart = null
+    this.clearGesturePreview()
     this.reflecting = true; this.canvas.discardActiveObject(); this.canvas.clear(); this.objects.clear(); this.reflecting = false
     for (const shape of this.getCurrentPageShapes()) this.reflect(shape)
+  }
+  private clearGesturePreview(): void {
+    this.previewVersion++
+    if (!this.previewObject) return
+    this.reflecting = true
+    this.canvas.remove(this.previewObject)
+    this.previewObject = null
+    this.reflecting = false
+    this.canvas.requestRenderAll()
+  }
+  private setGesturePreview(object: FabricObject): void {
+    if (this.disposed || !this.gestureStart) return
+    if (this.previewObject) {
+      this.reflecting = true
+      this.canvas.remove(this.previewObject)
+      this.reflecting = false
+    }
+    object.set({ selectable: false, evented: false, hasControls: false, lockMovementX: true, lockMovementY: true })
+    this.previewObject = object
+    this.reflecting = true
+    this.canvas.add(object)
+    this.reflecting = false
+    this.canvas.requestRenderAll()
+  }
+  private updateGesturePreview(point: Point): void {
+    const start = this.gestureStart
+    if (!start || this.disposed) return
+    const version = ++this.previewVersion
+    const shape = this.gestureShape(start, point, this.tool)
+    void this.makeObject(shape).then(object => {
+      if (this.disposed || version !== this.previewVersion || !this.gestureStart) return
+      this.setGesturePreview(object)
+    }).catch(error => this.errorListener(error))
+  }
+  private gestureShape(start: Point, point: Point, tool: string): CanvasShape {
+    const dx = point.x - start.x, dy = point.y - start.y
+    const w = Math.max(24, Math.abs(dx)), h = Math.max(24, Math.abs(dy))
+    const isText = tool === 'text' || tool === 'note'
+    const isLine = tool === 'arrow' || tool === 'line'
+    let linePath: Array<Array<string | number>> | undefined
+    let lineX = Math.min(start.x, point.x), lineY = Math.min(start.y, point.y)
+    let lineW = w, lineH = h
+    if (isLine) {
+      const rawPath: Array<Array<string | number>> = [['M', start.x, start.y], ['L', point.x, point.y]]
+      if (tool === 'arrow') {
+        const distance = Math.hypot(dx, dy)
+        const angle = Math.atan2(dy, dx)
+        const head = Math.min(16, Math.max(6, distance * 0.35))
+        rawPath.push(
+          ['M', point.x - head * Math.cos(angle - 0.5), point.y - head * Math.sin(angle - 0.5)],
+          ['L', point.x, point.y],
+          ['L', point.x - head * Math.cos(angle + 0.5), point.y - head * Math.sin(angle + 0.5)],
+        )
+      }
+      const points = rawPath.filter(command => command.length >= 3)
+      const xs = points.map(command => Number(command[1])), ys = points.map(command => Number(command[2]))
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys)
+      lineX = minX; lineY = minY; lineW = Math.max(1, maxX - minX); lineH = Math.max(1, maxY - minY)
+      linePath = rawPath.map(command => command.length >= 3
+        ? [command[0]!, Number(command[1]) - minX, Number(command[2]) - minY]
+        : [command[0]!])
+    }
+    return {
+      id: createShapeId(), typeName: 'shape', type: tool === 'frame' ? 'frame' : isText ? tool : isLine ? tool : 'geo',
+      x: isLine ? lineX : Math.min(start.x, point.x), y: isLine ? lineY : Math.min(start.y, point.y), rotation: 0, parentId: this.pageId,
+      index: `${Date.now()}-${this.document.shapes.length}`, isLocked: false, opacity: this.nextOpacity, meta: {},
+      props: {
+        w: isLine ? lineW : w, h: isLine ? lineH : h, assetId: null, crop: null, flipX: false, flipY: false, scale: 1,
+        color: String(this.styles.color), fill: String(this.styles.fill), dash: String(this.styles.dash ?? 'solid'),
+        strokeWidth: Number(this.styles.size), geo: tool === 'frame' ? 'rectangle' : tool,
+        ...(isText ? { richText: tool === 'note' ? 'Note' : 'Text' } : {}),
+        ...(linePath ? { path: linePath } : {}),
+      },
+    }
   }
   private reflect(shape: CanvasShape): void {
     if (shape.parentId !== this.pageId || this.disposed) return
@@ -287,7 +412,7 @@ export class CanvasEditor {
     const version = this.renderVersions.get(shape.id) ?? 0
     const task = this.makeObject(shape).then(object => {
       if (this.disposed || this.renderVersions.get(shape.id) !== version || this.getShape(shape.id) !== shape || shape.parentId !== this.pageId) return
-      this.objects.set(shape.id, object); this.objectIds.set(object, shape.id)
+      this.objects.set(shape.id, object); this.registerObjectIds(object, shape.id)
       this.reflecting = true; this.canvas.add(object)
       const index = this.getCurrentPageShapes().findIndex(s => s.id === shape.id)
       this.canvas.moveObjectTo(object, index); this.reflecting = false
@@ -295,14 +420,21 @@ export class CanvasEditor {
     }).catch(this.errorListener)
     this.pending.add(task); void task.finally(() => this.pending.delete(task))
   }
+  private registerObjectIds(object: FabricObject, id: string): void {
+    this.objectIds.set(object, id)
+    if (object instanceof Group) for (const child of object.getObjects()) this.objectIds.set(child, id)
+  }
   private async makeObject(shape: CanvasShape): Promise<FabricObject> {
     const p = shape.props
-    const options = { left: shape.x, top: shape.y, angle: shape.rotation * 180 / Math.PI, originX: 'left' as const, originY: 'top' as const, opacity: shape.opacity, selectable: !shape.isLocked, evented: !shape.isLocked, lockMovementX: shape.isLocked, lockMovementY: shape.isLocked, flipX: p.flipX, flipY: p.flipY, stroke: shapeColor(shape), strokeWidth: p.strokeWidth ?? 2, fill: p.fill === 'none' || !p.fill ? 'transparent' : p.fill === 'solid' ? shapeColor(shape) : p.fill }
+    const dashArray = p.dash === 'dashed' ? [8, 6] : p.dash === 'dotted' ? [1, 5] : undefined
+    // Fabric includes strokeWidth in origin calculations. Use the geometric center
+    // so a stroked path or shape lands exactly on its document top-left bounds.
+    const options = { left: shape.x + p.w / 2, top: shape.y + p.h / 2, angle: shape.rotation * 180 / Math.PI, originX: 'center' as const, originY: 'center' as const, opacity: shape.opacity, selectable: !shape.isLocked, evented: !shape.isLocked, lockMovementX: shape.isLocked, lockMovementY: shape.isLocked, flipX: p.flipX, flipY: p.flipY, stroke: shapeColor(shape), strokeWidth: p.strokeWidth ?? 2, fill: shapeFill(shape), ...(dashArray ? { strokeDashArray: dashArray } : {}) }
     let object: FabricObject
     if (shape.type === 'image') {
       const asset = p.assetId ? this.getAsset(p.assetId) : undefined
       if (!asset?.props.src) throw new Error('original-unavailable')
-      const image = await FabricImage.fromURL(asset.props.src)
+      const image = await FabricImage.fromURL(asset.props.src, { crossOrigin: 'anonymous' })
       const crop = p.crop
       const left = crop?.topLeft.x ?? 0, top = crop?.topLeft.y ?? 0, right = crop?.bottomRight.x ?? 1, bottom = crop?.bottomRight.y ?? 1
       const w = image.width * (right - left), h = image.height * (bottom - top)
@@ -311,16 +443,39 @@ export class CanvasEditor {
     }
     if (shape.type === 'draw' || shape.type === 'highlight') {
       object = new Path((p.path ?? [['M', 0, 0], ['L', 1, 1]]) as any, { ...options, fill: '', strokeLineCap: 'round', strokeLineJoin: 'round', strokeWidth: p.strokeWidth ?? p.scale * 2 })
-    } else if (shape.type === 'text' || shape.type === 'note') {
-      object = new IText(plainText(p.richText) || 'Text', { ...options, fill: shapeColor(shape), strokeWidth: 0, fontSize: Number(p.fontSize) || 24, fontFamily: 'sans-serif', width: p.w })
+    } else if (shape.type === 'note') {
+      // Keep the note's paper, border, and editable content together while
+      // retaining one selectable/movable Fabric object for the editor.
+      const padding = 10
+      const backgroundFill = p.fill === 'none' || !p.fill ? '#fff7a8' : shapeFill(shape)
+      const background = new Rect({ left: 0, top: 0, originX: 'left', originY: 'top', width: p.w, height: p.h, fill: backgroundFill, stroke: shapeColor(shape), strokeWidth: p.strokeWidth ?? 2, ...(dashArray ? { strokeDashArray: dashArray } : {}), rx: 8, ry: 8 })
+      const text = new Textbox(plainText(p.richText) || 'Note', { left: padding, top: padding, originX: 'left', originY: 'top', width: Math.max(1, p.w - padding * 2), fill: '#1e293b', strokeWidth: 0, fontSize: Number(p.fontSize) || 24, fontFamily: 'sans-serif', editable: true })
+      object = new Group([background, text], { ...options, left: shape.x, top: shape.y, originX: 'left', originY: 'top', stroke: '', strokeWidth: 0, subTargetCheck: true, interactive: true })
+    } else if (shape.type === 'text') {
+      object = new IText(plainText(p.richText) || 'Text', { ...options, left: shape.x, top: shape.y, originX: 'left', originY: 'top', fill: shapeColor(shape), strokeWidth: 0, fontSize: Number(p.fontSize) || 24, fontFamily: 'sans-serif', width: p.w })
     } else if (shape.type === 'arrow' || shape.type === 'line') {
-      object = p.path ? new Path(p.path as any, options) : new Line([0, 0, p.w, p.h], options)
+      object = p.path ? new Path(p.path as any, { ...options, fill: 'transparent' }) : new Line([0, 0, p.w, p.h], { ...options, fill: 'transparent' })
     } else if (shape.type === 'group') {
       object = new Rect({ ...options, width: p.w, height: p.h, visible: false, selectable: false, evented: false })
     } else if (p.geo === 'ellipse' || p.geo === 'oval') {
       object = new Ellipse({ ...options, rx: p.w / 2, ry: p.h / 2 })
     } else if (p.geo === 'triangle') {
       object = new Polygon([{ x: p.w / 2, y: 0 }, { x: p.w, y: p.h }, { x: 0, y: p.h }], options)
+    } else if (p.geo === 'diamond') {
+      object = new Polygon([{ x: p.w / 2, y: 0 }, { x: p.w, y: p.h / 2 }, { x: p.w / 2, y: p.h }, { x: 0, y: p.h / 2 }], options)
+    } else if (p.geo === 'parallelogram') {
+      object = new Polygon([{ x: p.w * 0.25, y: 0 }, { x: p.w, y: 0 }, { x: p.w * 0.75, y: p.h }, { x: 0, y: p.h }], options)
+    } else if (p.geo === 'star' || p.geo === 'hexagon' || p.geo === 'pentagon') {
+      const points = p.geo === 'star' ? 10 : p.geo === 'hexagon' ? 6 : 5
+      const vertices = Array.from({ length: points }, (_, index) => {
+        const angle = -Math.PI / 2 + index * (Math.PI * 2 / points)
+        const radius = p.geo === 'star' ? (index % 2 === 0 ? 0.5 : 0.22) : 0.5
+        return { x: p.w / 2 + Math.cos(angle) * p.w * radius, y: p.h / 2 + Math.sin(angle) * p.h * radius }
+      })
+      object = new Polygon(vertices, options)
+    } else if (p.geo === 'pill') {
+      const radius = Math.min(p.w, p.h) / 2
+      object = new Rect({ ...options, width: p.w, height: p.h, rx: radius, ry: radius })
     } else {
       object = new Rect({ ...options, width: p.w, height: p.h, rx: shape.type === 'note' ? 8 : 0 })
     }
@@ -360,11 +515,21 @@ export class CanvasEditor {
       const id = this.objectIds.get(event.target)
       if (id) this.updateShape({ id, props: { richText: event.target.text } })
     })
+    this.canvas.on('mouse:dblclick', event => {
+      const subTargets = (event as unknown as { subTargets?: FabricObject[] }).subTargets
+      const target = subTargets?.find(object => object instanceof IText) ?? event.target
+      if (!(target instanceof IText) || !target.editable) return
+      target.enterEditing()
+      target.selectAll()
+      this.canvas.requestRenderAll()
+    })
     this.canvas.on('path:created', event => {
       const path = event.path
+      const width = path.width * Math.abs(path.scaleX), height = path.height * Math.abs(path.scaleY)
+      const x = path.left - width / 2, y = path.top - height / 2
       this.reflecting = true; this.canvas.remove(path); this.reflecting = false
-      this.createShape({ type: this.tool === 'highlight' ? 'highlight' : 'draw', x: path.left, y: path.top, opacity: this.nextOpacity,
-        props: { w: path.width, h: path.height, path: (path as Path).path as Array<Array<string | number>>, scale: 1, strokeWidth: path.strokeWidth, color: String(this.styles.color) } })
+      this.createShape({ type: this.tool === 'highlight' ? 'highlight' : 'draw', x, y, opacity: this.nextOpacity,
+        props: { w: width, h: height, path: (path as Path).path as Array<Array<string | number>>, scale: 1, strokeWidth: path.strokeWidth, color: String(this.styles.color) } })
     })
     this.canvas.on('mouse:wheel', event => {
       const e = event.e; e.preventDefault(); e.stopPropagation()
@@ -380,14 +545,23 @@ export class CanvasEditor {
         this.panStart = { point: event.viewportPoint, transform: [...this.canvas.viewportTransform] }
         this.canvas.selection = false; this.canvas.skipTargetFind = true; return
       }
-      if (!['select', 'draw', 'highlight'].includes(this.tool)) this.gestureStart = event.scenePoint
+      if (this.tool === 'erase') { this.erasing = true; this.eraseAt(event.scenePoint); return }
+      if (!['select', 'draw', 'highlight'].includes(this.tool)) {
+        this.gestureStart = event.scenePoint
+        this.updateGesturePreview(event.scenePoint)
+      }
     })
     this.canvas.on('mouse:move', event => {
-      if (!this.panStart) return
-      const { point, transform } = this.panStart
-      this.canvas.setViewportTransform([transform[0]!, 0, 0, transform[3]!, transform[4]! + event.viewportPoint.x - point.x, transform[5]! + event.viewportPoint.y - point.y]); this.viewportChanged()
+      if (this.erasing) { this.eraseAt(event.scenePoint); return }
+      if (this.panStart) {
+        const { point, transform } = this.panStart
+        this.canvas.setViewportTransform([transform[0]!, 0, 0, transform[3]!, transform[4]! + event.viewportPoint.x - point.x, transform[5]! + event.viewportPoint.y - point.y]); this.viewportChanged()
+        return
+      }
+      if (this.gestureStart) this.updateGesturePreview(event.scenePoint)
     })
     this.canvas.on('mouse:up', event => {
+      this.erasing = false
       this.dragging = false
       if (this.panStart) {
         this.panStart = null; this.canvas.selection = this.tool === 'select'; this.canvas.skipTargetFind = this.tool !== 'select'
@@ -395,14 +569,11 @@ export class CanvasEditor {
       }
       const start = this.gestureStart; this.gestureStart = null
       if (start) {
-        const point = event.scenePoint, tool = this.tool, dx = point.x - start.x, dy = point.y - start.y
-        const id = createShapeId(), w = Math.max(24, Math.abs(dx)), h = Math.max(24, Math.abs(dy))
-        const arrowPath: Array<Array<string | number>> = [['M', dx < 0 ? w : 0, dy < 0 ? h : 0], ['L', dx < 0 ? 0 : w, dy < 0 ? 0 : h]]
-        if (tool === 'arrow') {
-          const x = dx < 0 ? 0 : w, y = dy < 0 ? 0 : h, angle = Math.atan2(dy, dx)
-          arrowPath.push(['M', x - 16 * Math.cos(angle - 0.5), y - 16 * Math.sin(angle - 0.5)], ['L', x, y], ['L', x - 16 * Math.cos(angle + 0.5), y - 16 * Math.sin(angle + 0.5)])
-        }
-        this.createShape({ id, type: tool === 'text' || tool === 'note' ? tool : tool === 'arrow' || tool === 'line' ? tool : 'geo', x: Math.min(start.x, point.x), y: Math.min(start.y, point.y), props: { w, h, geo: tool, ...(tool === 'text' || tool === 'note' ? { richText: tool === 'note' ? 'Note' : 'Text' } : {}), ...(tool === 'arrow' || tool === 'line' ? { path: arrowPath } : {}) } })
+        const tool = this.tool
+        this.clearGesturePreview()
+        const shape = this.gestureShape(start, event.scenePoint, tool)
+        this.createShape(shape)
+        const id = shape.id
         this.setCurrentTool('select'); this.select(id)
       }
       this.emit(false)
@@ -411,7 +582,11 @@ export class CanvasEditor {
   }
   handleKeyDown(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null
-    if (target?.closest('input,textarea,select,[contenteditable=true]') || (this.canvas.getActiveObject() instanceof IText && (this.canvas.getActiveObject() as IText).isEditing)) return
+    const active = this.canvas.getActiveObject()
+    const editingText = active instanceof IText
+      ? active.isEditing
+      : active instanceof Group && active.getObjects().some(object => object instanceof IText && object.isEditing)
+    if (target?.closest('input,textarea,select,[contenteditable=true]') || editingText) return
     const modifier = event.ctrlKey || event.metaKey
     if (event.code === 'Space') { this.spaceDown = true; this.canvas.skipTargetFind = true; event.preventDefault() }
     if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); event.shiftKey ? this.redo() : this.undo() }
@@ -430,6 +605,15 @@ export class CanvasEditor {
     }
   }
   handleKeyUp(event: KeyboardEvent): void { if (event.code === 'Space') { this.spaceDown = false; this.canvas.skipTargetFind = this.tool !== 'select' } }
+  private eraseAt(point: Point): void {
+    const ids: string[] = []
+    for (const [id, object] of this.objects) {
+      const shape = this.getShape(id)
+      if (!shape || shape.isLocked) continue
+      if (object.containsPoint(point)) ids.push(id)
+    }
+    if (ids.length) this.deleteShapes(ids)
+  }
   duplicateSelection(): void {
     const ids: string[] = []
     this.run(() => { for (const shape of this.getSelectedShapes()) { const id = createShapeId(); ids.push(id); this.createShape({ ...copy(shape), id, x: shape.x + 24, y: shape.y + 24, meta: { ...shape.meta, galleryId: undefined } }) } })
@@ -495,9 +679,15 @@ export class CanvasEditor {
       clearTimeout(this.persistTimer); this.persistTimer = undefined
       if (this.persistenceReady) {
         const snapshot = copy(this.document)
-        this.saveQueue = this.saveQueue.then(() => saveCanvasDocument(snapshot, this.id)).catch(this.errorListener)
+        this.saveQueue = this.saveQueue.then(() => saveCanvasDocument(snapshot, this.id)).then(() => {
+          this.persistenceStatusListener(null)
+        }).catch(error => {
+          this.persistenceStatusListener(error)
+          this.errorListener(error)
+        })
       }
     }
+    this.clearGesturePreview()
     this.disposed = true; this.stopStorage(); this.listeners.clear(); this.observers.clear(); this.renderVersions.clear()
     await this.saveQueue; await this.canvas.dispose()
   }
