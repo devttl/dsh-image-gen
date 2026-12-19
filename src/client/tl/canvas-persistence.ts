@@ -26,6 +26,9 @@ function assertDocument(value: unknown): asserts value is CanvasDocument {
   if (doc.version !== 1 || !Array.isArray(doc.shapes) || !Array.isArray(doc.assets) || !Array.isArray(doc.pages) || !doc.pages.length) {
     throw new Error('Canvas document is invalid or uses an unsupported version')
   }
+  if (doc.selectedShapeIds !== undefined && (!Array.isArray(doc.selectedShapeIds) || doc.selectedShapeIds.some(id => typeof id !== 'string'))) {
+    throw new Error('Canvas document contains invalid selected shape IDs')
+  }
   const ids = new Set<string>()
   for (const entry of [...doc.pages, ...doc.assets, ...doc.shapes]) {
     const id = row(entry).id

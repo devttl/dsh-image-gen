@@ -27,6 +27,14 @@ describe('workbench styles (#130)', () => {
     expect(PLUGIN_STYLE).toMatch(/\.dsh-ig-studio-toolbar-left\{[^}]*flex-wrap:wrap/)
   })
 
+  it('stacks the canvas context menu above erase and redraw controls', () => {
+    const menu = Number(/\.dsh-ig-fabric-context\{[^}]*z-index:(\d+)/.exec(CANVAS_CSS)?.[1])
+    for (const layer of ['actions', 'panel', 'running']) {
+      const rule = new RegExp(`\\.dsh-ig-canvas-erase-${layer}\\{[^}]*z-index:(\\d+)`)
+      expect(menu).toBeGreaterThan(Number(rule.exec(STUDIO_STYLE)?.[1]))
+    }
+  })
+
   it('lets erase controls wrap and shrink on narrow canvases', () => {
     expect(STUDIO_STYLE).toMatch(/\.dsh-ig-canvas-erase-panel\{[^}]*flex-wrap:wrap/)
     expect(STUDIO_STYLE).toMatch(/\.dsh-ig-canvas-erase-row\{[^}]*flex-wrap:wrap/)

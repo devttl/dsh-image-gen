@@ -39,6 +39,8 @@ export interface CanvasDocument {
   migrationWarnings?: string[]
   camera?: { x: number; y: number; z: number }
   currentPageId?: CanvasPageId
+  /** Selected shapes on currentPageId; omitted by documents saved before selection persistence. */
+  selectedShapeIds?: CanvasShapeId[]
 }
 export interface CanvasBounds {
   x: number; y: number; w: number; h: number; width: number; height: number

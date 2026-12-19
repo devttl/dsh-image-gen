@@ -1,10 +1,12 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FC } from 'react'
-import { ArrowRight, ChevronDown, ChevronRight, Circle, Copy, Diamond, Eraser, Frame, Hand, Hexagon, ImagePlus, Maximize, Menu, Minus, MoreHorizontal, MousePointer2, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Shapes, Star, Trash2, Triangle, Type, Undo2 } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Eraser, Frame, Hand, Hexagon, ImagePlus, Maximize, Menu, Minus, MoreHorizontal, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Scaling, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2 } from 'lucide-react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { blobToDataUrl } from '../browser-image-utils.js'
+import { readBooleanPreference, writeBooleanPreference } from '../ui-preferences.js'
 import { clearAttachmentCache, fetchAttachmentBlob } from '../image-cache.js'
 import { CANVAS_MAX_PROMPT_CHARS } from '../../shared.js'
 import { startCanvasSync, type CanvasSyncStatus } from './canvas-sync.js'
+import { CanvasContextMenu, type MenuAnchor } from './canvas-context-menu.js'
 import { clearTlLandings, getTlLandingGeneration, registerTlLandingConsumer, type TlLandingItem } from './tl-canvas-bridge.js'
 import { GALLERY_IMAGE_MIME, readGalleryImageDrop } from './gallery-image-transfer.js'
 import { CanvasEraseInFront, CanvasEraseTargetContext, notifyCanvasEraseClear, type CanvasEraseTarget } from './canvas-erase.js'
@@ -13,6 +15,7 @@ import { CanvasEditor, CanvasEditorProvider, createShapeId, type CanvasAsset, ty
 const MAX_DISPLAY_SIDE = 380
 const GRID_GAP = 40
 const GRID_COLS = 3
+const STYLE_PANEL_COLLAPSED_KEY = 'dsh-ig-canvas-style-panel-collapsed'
 const mountedCanvases = new Set<() => void>()
 const mountedEditors = new Set<CanvasEditor>()
 
@@ -25,7 +28,12 @@ export function clearStudioTlCanvases(): boolean {
 }
 export function deselectStudioTlCanvases(): boolean {
   if (!mountedEditors.size) return false
-  for (const editor of mountedEditors) editor.run(() => editor.selectNone())
+  for (const editor of mountedEditors) editor.clearRuntimeSelection()
+  return true
+}
+export function restoreStudioTlCanvasSelections(): boolean {
+  if (!mountedEditors.size) return false
+  for (const editor of mountedEditors) editor.restorePersistedSelection()
   return true
 }
 function displaySizeOf(attachment: ImageAttachmentRef): { w: number; h: number } {
@@ -172,6 +180,18 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
   const [eraseSessionActive, setEraseSessionActive] = useState(false)
   const [mainMenuOpen, setMainMenuOpen] = useState(false), [pageMenuOpen, setPageMenuOpen] = useState(false)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false), [zoomMenuOpen, setZoomMenuOpen] = useState(false), [shapeMenuOpen, setShapeMenuOpen] = useState(false)
+  const [stylePanelCollapsed, setStylePanelCollapsed] = useState(() => readBooleanPreference(STYLE_PANEL_COLLAPSED_KEY) ?? false)
+  const setStylePanelCollapsedPreference = (collapsed: boolean): void => {
+    setStylePanelCollapsed(collapsed)
+    writeBooleanPreference(STYLE_PANEL_COLLAPSED_KEY, collapsed)
+  }
+  const [contextMenu, setContextMenu] = useState<MenuAnchor | null>(null)
+  const [notice, setNotice] = useState('')
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 3200)
+    return () => clearTimeout(timer)
+  }, [notice])
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const editTargetRef = useRef<CanvasEraseTarget | undefined>(editTarget)
   useEffect(() => { editTargetRef.current = editTarget }, [editTarget])
@@ -190,15 +210,17 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
   const zoomPercent = Math.round((editor?.getZoomLevel() ?? 1) * 100)
   const onError = useCallback((error: unknown) => { console.error('[dsh-image-gen] Fabric canvas error:', error); setCanvasError(lang === 'en' ? 'Canvas failed to load. Your saved canvas data was left untouched; retry by reopening this view.' : '画布加载失败，已保留原有数据；请重新打开此视图重试。') }, [lang])
   useEffect(() => {
-    if (!mainMenuOpen && !pageMenuOpen && !moreMenuOpen && !zoomMenuOpen && !shapeMenuOpen) return
+    if (!mainMenuOpen && !pageMenuOpen && !moreMenuOpen && !zoomMenuOpen && !shapeMenuOpen && !contextMenu) return
     const closeMenus = (event: PointerEvent): void => {
       const target = event.target
+      if (target instanceof Element && target.closest('.dsh-ig-fabric-context')) return
+      setContextMenu(null)
       if (target instanceof Element && target.closest('.dsh-ig-fabric-menu-wrap, .dsh-ig-fabric-zoom, .dsh-ig-fabric-shape-wrap')) return
       setMainMenuOpen(false); setPageMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false)
     }
     window.addEventListener('pointerdown', closeMenus)
     return () => window.removeEventListener('pointerdown', closeMenus)
-  }, [mainMenuOpen, pageMenuOpen, moreMenuOpen, zoomMenuOpen, shapeMenuOpen])
+  }, [mainMenuOpen, pageMenuOpen, moreMenuOpen, zoomMenuOpen, shapeMenuOpen, contextMenu])
 
   useEffect(() => {
     const element = elementRef.current, host = hostRef.current
@@ -319,6 +341,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
       <button type="button" className="dsh-ig-fabric-icon-btn" title={text('重做', 'Redo')} aria-label={text('重做', 'Redo')} disabled={!editor.canRedo()} onClick={() => editor.redo()}><Redo2 size={16}/></button>
       <button type="button" className="dsh-ig-fabric-icon-btn" title={text('删除选中项', 'Delete selection')} aria-label={text('删除选中项', 'Delete selection')} disabled={!selected || eraseSessionActive} onClick={() => editor.deleteShapes(editor.getSelectedShapes().filter(shape => !shape.isLocked).map(shape => shape.id))}><Trash2 size={16}/></button>
       <button type="button" className="dsh-ig-fabric-icon-btn" title={text('复制选中项', 'Duplicate selection')} aria-label={text('复制选中项', 'Duplicate selection')} disabled={!selected} onClick={() => editor.duplicateSelection()}><Copy size={16}/></button>
+      <button type="button" className="dsh-ig-fabric-icon-btn dsh-ig-fabric-auto-align" title={text('自动对齐（以最大图层为参考）', 'Auto align to largest layer')} aria-label={text('自动对齐', 'Auto align')} disabled={selectedShapes.length < 2} onClick={() => editor.autoAlignSelection()}><Scaling size={16}/></button>
       <div className="dsh-ig-fabric-menu-wrap">
         <button type="button" className="dsh-ig-fabric-icon-btn" title={text('更多', 'More')} aria-label={text('更多', 'More')} aria-expanded={moreMenuOpen} onClick={() => { setMoreMenuOpen(value => !value); setMainMenuOpen(false); setPageMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}><MoreHorizontal size={17}/></button>
         {moreMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-more-menu">
@@ -330,24 +353,50 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         </div>}
       </div>
     </div>
-    <aside className="dsh-ig-fabric-style-panel" aria-label={text('样式', 'Style')}>
-      <div className="dsh-ig-fabric-palette" role="group" aria-label={text('颜色', 'Color')}>
-        {CANVAS_PALETTE.map(color => <button key={color.hex} type="button" className="dsh-ig-fabric-color-btn" style={{ backgroundColor: color.hex }} title={lang === 'en' ? color.en : color.name} aria-label={lang === 'en' ? color.en : color.name} aria-pressed={activeColor === color.hex} onClick={() => applyStyle('color', color.hex)} />)}
+    {stylePanelCollapsed ? (
+      <button type="button" className="dsh-ig-fabric-style-expand" title={text('展开样式面板', 'Expand style panel')} aria-label={text('展开样式面板', 'Expand style panel')} aria-expanded={false} onClick={() => setStylePanelCollapsedPreference(false)}>
+        <Palette size={16}/><span>{text('样式', 'Style')}</span><ChevronLeft size={14}/>
+      </button>
+    ) : (
+      <aside className="dsh-ig-fabric-style-panel" aria-label={text('样式', 'Style')}>
+        <div className="dsh-ig-fabric-style-header">
+          <span>{text('样式', 'Style')}</span>
+          <button type="button" className="dsh-ig-fabric-style-collapse" title={text('折叠样式面板', 'Collapse style panel')} aria-label={text('折叠样式面板', 'Collapse style panel')} aria-expanded={true} onClick={() => setStylePanelCollapsedPreference(true)}><ChevronLeft size={15}/></button>
+        </div>
+        <div className="dsh-ig-fabric-palette" role="group" aria-label={text('颜色', 'Color')}>
+          {CANVAS_PALETTE.map(color => <button key={color.hex} type="button" className="dsh-ig-fabric-color-btn" style={{ backgroundColor: color.hex }} title={lang === 'en' ? color.en : color.name} aria-label={lang === 'en' ? color.en : color.name} aria-pressed={activeColor === color.hex} onClick={() => applyStyle('color', color.hex)} />)}
+        </div>
+        <input className="dsh-ig-fabric-slider" type="range" min={1} max={20} step={1} value={Math.min(20, Math.max(1, activeStrokeWidth))} aria-label={text('描边粗细', 'Stroke width')} title={text('描边粗细', 'Stroke width')} onChange={event => applyStyle('strokeWidth', Number(event.target.value))} />
+        <div className="dsh-ig-fabric-divider"/>
+        <div className="dsh-ig-fabric-style-grid" role="group" aria-label={text('填充样式', 'Fill style')}>
+          {FILL_STYLES.map(([value, zh, en]) => <button key={value} type="button" className="dsh-ig-fabric-style-btn" title={lang === 'en' ? en : zh} aria-label={lang === 'en' ? en : zh} aria-pressed={activeFill === value} onClick={() => applyStyle('fill', value)}><span className={`dsh-ig-fabric-glyph is-fill-${value}`}/></button>)}
+        </div>
+        <div className="dsh-ig-fabric-style-grid" role="group" aria-label={text('描边样式', 'Stroke style')}>
+          {DASH_STYLES.map(([value, zh, en]) => <button key={value} type="button" className="dsh-ig-fabric-style-btn" title={lang === 'en' ? en : zh} aria-label={lang === 'en' ? en : zh} aria-pressed={activeDash === value} onClick={() => applyStyle('dash', value)}><span className={`dsh-ig-fabric-glyph is-dash-${value}`}/></button>)}
+        </div>
+        <div className="dsh-ig-fabric-size-row" role="group" aria-label={text('粗细', 'Size')}>
+          {SIZE_STYLES.map(([label, value]) => <button key={label} type="button" className="dsh-ig-fabric-size-btn" title={`${label} · ${value}px`} aria-label={`${label} · ${value}px`} aria-pressed={activeSize === label} onClick={() => applyStyle('strokeWidth', value)}>{label}</button>)}
+        </div>
+      </aside>
+    )}
+    {selectedShapes.length >= 2 && (
+      <div className="dsh-ig-fabric-align-bar" role="toolbar" aria-label={text('对齐工具', 'Alignment tools')}>
+        <span className="dsh-ig-fabric-align-label">{text('对齐', 'Align')}</span>
+        <button type="button" title={text('左对齐', 'Align left')} aria-label={text('左对齐', 'Align left')} onClick={() => editor.alignSelection('left')}><AlignStartVertical size={16}/></button>
+        <button type="button" title={text('水平居中', 'Align horizontal center')} aria-label={text('水平居中', 'Align horizontal center')} onClick={() => editor.alignSelection('centerX')}><AlignCenterVertical size={16}/></button>
+        <button type="button" title={text('右对齐', 'Align right')} aria-label={text('右对齐', 'Align right')} onClick={() => editor.alignSelection('right')}><AlignEndVertical size={16}/></button>
+        <div className="dsh-ig-fabric-align-divider"/>
+        <button type="button" title={text('顶对齐', 'Align top')} aria-label={text('顶对齐', 'Align top')} onClick={() => editor.alignSelection('top')}><AlignStartHorizontal size={16}/></button>
+        <button type="button" title={text('垂直居中', 'Align vertical center')} aria-label={text('垂直居中', 'Align vertical center')} onClick={() => editor.alignSelection('centerY')}><AlignCenterHorizontal size={16}/></button>
+        <button type="button" title={text('底对齐', 'Align bottom')} aria-label={text('底对齐', 'Align bottom')} onClick={() => editor.alignSelection('bottom')}><AlignEndHorizontal size={16}/></button>
+        <div className="dsh-ig-fabric-align-divider"/>
+        <button type="button" title={text('同宽（对齐参考层）', 'Match width')} aria-label={text('同宽', 'Match width')} onClick={() => editor.matchSelectionSize('width')}><StretchHorizontal size={16}/></button>
+        <button type="button" title={text('同高（对齐参考层）', 'Match height')} aria-label={text('同高', 'Match height')} onClick={() => editor.matchSelectionSize('height')}><StretchVertical size={16}/></button>
+        <button type="button" className="dsh-ig-fabric-align-fit" title={text('自动对齐（以最大图层为参考）', 'Auto align to largest layer')} aria-label={text('自动对齐', 'Auto align')} onClick={() => editor.autoAlignSelection()}><Scaling size={16}/><span>{text('自动对齐', 'Auto align')}</span></button>
       </div>
-      <input className="dsh-ig-fabric-slider" type="range" min={1} max={20} step={1} value={Math.min(20, Math.max(1, activeStrokeWidth))} aria-label={text('描边粗细', 'Stroke width')} title={text('描边粗细', 'Stroke width')} onChange={event => applyStyle('strokeWidth', Number(event.target.value))} />
-      <div className="dsh-ig-fabric-divider"/>
-      <div className="dsh-ig-fabric-style-grid" role="group" aria-label={text('填充样式', 'Fill style')}>
-        {FILL_STYLES.map(([value, zh, en]) => <button key={value} type="button" className="dsh-ig-fabric-style-btn" title={lang === 'en' ? en : zh} aria-label={lang === 'en' ? en : zh} aria-pressed={activeFill === value} onClick={() => applyStyle('fill', value)}><span className={`dsh-ig-fabric-glyph is-fill-${value}`}/></button>)}
-      </div>
-      <div className="dsh-ig-fabric-style-grid" role="group" aria-label={text('描边样式', 'Stroke style')}>
-        {DASH_STYLES.map(([value, zh, en]) => <button key={value} type="button" className="dsh-ig-fabric-style-btn" title={lang === 'en' ? en : zh} aria-label={lang === 'en' ? en : zh} aria-pressed={activeDash === value} onClick={() => applyStyle('dash', value)}><span className={`dsh-ig-fabric-glyph is-dash-${value}`}/></button>)}
-      </div>
-      <div className="dsh-ig-fabric-size-row" role="group" aria-label={text('粗细', 'Size')}>
-        {SIZE_STYLES.map(([label, value]) => <button key={label} type="button" className="dsh-ig-fabric-size-btn" title={`${label} · ${value}px`} aria-label={`${label} · ${value}px`} aria-pressed={activeSize === label} onClick={() => applyStyle('strokeWidth', value)}>{label}</button>)}
-      </div>
-    </aside>
+    )}
     <div className="dsh-ig-fabric-rail" role="toolbar" aria-label={text('画布工具', 'Canvas tools')}>
-      {TOOL_BUTTONS.slice(0, 3).map(([tool, Icon, title, enTitle]) => <button key={tool} type="button" title={lang === 'en' ? enTitle : title} aria-label={lang === 'en' ? enTitle : title} aria-pressed={editor.getCurrentToolId() === tool} onClick={() => setTool(tool)}><Icon size={18}/></button>)}
+      {TOOL_BUTTONS.slice(0, 3).map(([tool, Icon, title, enTitle]) => <button key={tool} type="button" title={tool === 'select' ? text('选择 · 右键打开菜单，按住 Alt 拖动可暂停吸附', 'Select · Right-click for menu, hold Alt to drag without snapping') : text(title, enTitle)} aria-label={text(title, enTitle)} aria-pressed={editor.getCurrentToolId() === tool} onClick={() => setTool(tool)}><Icon size={18}/></button>)}
       <button type="button" title={text('橡皮擦', 'Eraser')} aria-label={text('橡皮擦', 'Eraser')} aria-pressed={editor.getCurrentToolId() === 'erase'} onClick={() => setTool('erase')}><Eraser size={18}/></button>
       {TOOL_BUTTONS.slice(3).map(([tool, Icon, title, enTitle]) => <button key={tool} type="button" title={lang === 'en' ? enTitle : title} aria-label={lang === 'en' ? enTitle : title} aria-pressed={editor.getCurrentToolId() === tool} onClick={() => setTool(tool)}><Icon size={18}/></button>)}
       <button type="button" title={text('添加图片', 'Add image')} aria-label={text('添加图片', 'Add image')} onClick={() => { setShapeMenuOpen(false); imageInputRef.current?.click() }}><ImagePlus size={18}/></button>
@@ -381,9 +430,23 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
     const generation = getTlLandingGeneration()
     void landTlItems(current, [item], () => editorRef.current === current && generation === getTlLandingGeneration(), () => setLandingError(true)).catch(error => { setLandingError(true); console.warn('[dsh-image-gen] history image drop failed:', error) })
   }}>
-    <div className="canvas-editor-host"><canvas ref={elementRef}/></div>
+    <div className="canvas-editor-host" onContextMenuCapture={event => {
+      if (!editor || eraseSessionActive) return
+      event.preventDefault(); event.stopPropagation()
+      const rect = event.currentTarget.getBoundingClientRect()
+      const hit = editor.getShapeIdAtEvent(event.nativeEvent)
+      const scene = editor.canvas.getScenePoint(event.nativeEvent)
+      if (editor.getCurrentToolId() !== 'select') editor.complete()
+      if (hit && !editor.getSelectedShapeIds().includes(hit)) editor.select(hit)
+      else if (!hit) editor.selectNone()
+      setMainMenuOpen(false); setPageMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false)
+      setContextMenu({ x: event.clientX - rect.left, y: event.clientY - rect.top, scene: { x: scene.x, y: scene.y } })
+    }}><canvas ref={elementRef}/></div>
     <input ref={imageInputRef} type="file" accept="image/*" multiple hidden onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void handleImageFiles(files) }} />
     {toolbar}
+    {editor && contextMenu && !eraseSessionActive && <CanvasContextMenu editor={editor} anchor={contextMenu} lang={lang}
+      close={() => { setContextMenu(null); hostRef.current?.focus({ preventScroll: true }) }} notify={setNotice}/>}
+    {notice && <div className="dsh-ig-fabric-notice" role="status">{notice}</div>}
     {initializing && <div className="dsh-ig-canvas-empty" role="status">{text('正在载入画布…', 'Loading canvas…')}</div>}
     {(landingError || syncStatus.phase !== 'idle' || canvasError || persistenceError) && <div className="dsh-ig-canvas-sync-status" data-phase={canvasError || landingError || persistenceError ? 'error' : syncStatus.phase} role="status" aria-live="polite">
       <span>{canvasError || persistenceError || (landingError ? text('无法读取原图，请重新加载图片后重试。', 'Could not read the original image. Reload it and try again.') : <>{statusText}{syncStatus.phase === 'error' ? `: ${syncError(syncStatus.error, lang)}` : ''}</>)}</span>

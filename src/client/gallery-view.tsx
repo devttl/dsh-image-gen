@@ -41,7 +41,7 @@ import {
   type GalleryItem,
 } from './gallery-store.js'
 import { StudioView } from './studio-view.js'
-import { deselectStudioTlCanvases } from './tl/studio-tl-canvas.js'
+import { deselectStudioTlCanvases, restoreStudioTlCanvasSelections } from './tl/studio-tl-canvas.js'
 import { galleryLanding } from './tl/gallery-image-transfer.js'
 import { pushTlLandings } from './tl/tl-canvas-bridge.js'
 import { InspirationView } from './inspiration-view.js'
@@ -136,6 +136,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   const tabVisible = useTabInfo?.().tab?.visible
   useEffect(() => {
     if (tabVisible === false) deselectStudioTlCanvases()
+    else if (tabVisible === true) restoreStudioTlCanvasSelections()
   }, [tabVisible])
 
   useEffect(() => {

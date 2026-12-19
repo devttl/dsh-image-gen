@@ -16,6 +16,20 @@ type ChangeRecord = CanvasShape | CanvasAsset | (CanvasPage & { typeName: 'page'
 type StoreEvent = { changes: { added: Record<string, ChangeRecord>; removed: Record<string, ChangeRecord>; updated: Record<string, [ChangeRecord, ChangeRecord]> } }
 type Handler = (...args: any[]) => any
 type HistoryState = 'recording' | 'recordingPreserveRedoStack' | 'paused'
+type Snap = { target: number; edge: number; other: CanvasBounds }
+function snapAxis(edges: number[], others: CanvasBounds[], axis: 'x' | 'y', zoom: number, held?: Snap): Snap | undefined {
+  // Keep the same edge and reference until release, even on tiny objects.
+  if (held && Math.abs(held.target - edges[held.edge]!) * zoom <= 5) return held
+  let best: Snap | undefined, distance = 3 / zoom
+  for (const other of others) {
+    const lines = axis === 'x' ? [other.minX, other.center.x, other.maxX] : [other.minY, other.center.y, other.maxY]
+    for (const target of lines) for (const [edge, value] of edges.entries()) {
+      const delta = Math.abs(target - value)
+      if (delta < distance) { distance = delta; best = { target, edge, other } }
+    }
+  }
+  return best
+}
 const colors: Record<string, string> = { red: '#ef4444', blue: '#2563eb', black: '#1e293b', green: '#16a34a', yellow: '#eab308', violet: '#8b5cf6', grey: '#737b89', white: '#ffffff' }
 const emptyDocument = (): CanvasDocument => ({ version: 1, shapes: [], assets: [], pages: [{ id: 'page:main', name: 'Page 1' }] })
 const copy = <T,>(value: T): T => structuredClone(value)
@@ -89,6 +103,9 @@ export class CanvasEditor {
   private erasing = false
   private previewObject: FabricObject | null = null
   private previewVersion = 0
+  private snapGuides: Array<{ axis: 'x' | 'y'; position: number; start: number; end: number }> = []
+  private activeSnap: { x?: Snap | undefined; y?: Snap | undefined } = {}
+  private clipboard: CanvasShape[] = []
   private alphaCache = new WeakMap<HTMLImageElement, NormalizedAlphaBounds | null>()
   private errorListener: (error: unknown) => void
   private persistenceStatusListener: (error: unknown | null) => void
@@ -109,6 +126,8 @@ export class CanvasEditor {
     if (this.disposed) return
     this.document = copy(document)
     this.pageId = document.pages.some(page => page.id === document.currentPageId) ? document.currentPageId! : document.pages[0]?.id ?? 'page:main'
+    this.selectedIds = (document.selectedShapeIds ?? []).filter(id => this.getShape(id)?.parentId === this.pageId)
+    if (this.selectedIds.length !== (document.selectedShapeIds ?? []).length) this.document.selectedShapeIds = [...this.selectedIds]
     this.reflectAll()
     if (document.camera && Number.isFinite(document.camera.x) && Number.isFinite(document.camera.y) && Number.isFinite(document.camera.z) && document.camera.z > 0) {
       this.canvas.setViewportTransform([document.camera.z, 0, 0, document.camera.z, document.camera.x, document.camera.y])
@@ -125,7 +144,8 @@ export class CanvasEditor {
       if (next.camera && Number.isFinite(next.camera.x) && Number.isFinite(next.camera.y) && Number.isFinite(next.camera.z) && next.camera.z > 0) {
         this.canvas.setViewportTransform([next.camera.z, 0, 0, next.camera.z, next.camera.x, next.camera.y])
       }
-      this.selectedIds = this.selectedIds.filter(id => next.shapes.some(shape => shape.id === id))
+      this.selectedIds = (next.selectedShapeIds ?? []).filter(id => next.shapes.some(shape => shape.id === id && shape.parentId === this.pageId))
+      if (this.selectedIds.length !== (next.selectedShapeIds ?? []).length) this.document.selectedShapeIds = [...this.selectedIds]
       this.undoStack = []; this.redoStack = []
       this.reflectAll()
       this.emit(true)
@@ -178,7 +198,10 @@ export class CanvasEditor {
     const next = from.pop()
     if (!next) return
     to.push(copy(this.document)); this.replaying = true
-    try { this.document = next; this.selectNone(); this.reflectAll(); this.emit(true); this.persist() } finally { this.replaying = false }
+    try {
+      this.document = next; this.pageId = next.currentPageId ?? next.pages[0]!.id
+      this.selectNone(); this.reflectAll(); this.emit(true); this.persist()
+    } finally { this.replaying = false }
   }
   isReplayingHistory(): boolean { return this.replaying }
   clearHistory(): void { this.undoStack = []; this.redoStack = [] }
@@ -195,10 +218,17 @@ export class CanvasEditor {
     if (this.document.pages.length < 2) return
     this.remember(); this.document.pages = this.document.pages.filter(page => page.id !== id)
     this.document.shapes = this.document.shapes.filter(shape => shape.parentId !== id)
-    if (this.pageId === id) this.pageId = this.document.pages[0]!.id
+    if (this.pageId === id) {
+      this.pageId = this.document.pages[0]!.id; this.document.currentPageId = this.pageId
+      this.selectedIds = []; this.document.selectedShapeIds = []
+    }
     this.reflectAll(); this.persist(); this.emit(true)
   }
-  setCurrentPage(id: string): void { if (!this.document.pages.some(page => page.id === id)) return; this.pageId = id; this.document.currentPageId = id; this.selectedIds = []; this.reflectAll(); this.persist(); this.emit(false) }
+  setCurrentPage(id: string): void {
+    if (!this.document.pages.some(page => page.id === id)) return
+    this.pageId = id; this.document.currentPageId = id; this.selectedIds = []; this.document.selectedShapeIds = []
+    this.reflectAll(); this.persist(); this.emit(false)
+  }
   getPageShapeIds(id: string): Set<string> { return new Set(this.document.shapes.filter(shape => shape.parentId === id).map(shape => shape.id)) }
   getCurrentPageShapes(): CanvasShape[] { return this.document.shapes.filter(shape => shape.parentId === this.pageId) }
   getShape(id: string): CanvasShape | undefined { return this.document.shapes.find(shape => shape.id === id) }
@@ -229,14 +259,19 @@ export class CanvasEditor {
     this.persist(); this.emit(true)
   }
   updateShape(input: Pick<CanvasShape, 'id'> & Partial<Omit<CanvasShape, 'props'>> & { props?: Partial<CanvasShape['props']> }): void {
+    this.commitShape(input, false)
+  }
+  private commitShape(input: Parameters<CanvasEditor['updateShape']>[0], alreadyMoved: boolean): void {
     const previous = this.getShape(input.id)
     if (!previous) return
-    let next: CanvasShape = { ...previous, ...input, props: { ...previous.props, ...input.props } }
+    const proposed = { ...previous, ...input, props: { ...previous.props, ...input.props } }
+    let next: CanvasShape = proposed
     for (const handler of this.hooks.change) next = handler(previous, next, 'user') ?? next
     if (next === previous) { this.reflect(previous); return }
     this.remember()
     this.document.shapes[this.document.shapes.indexOf(previous)] = next
-    this.reflect(next); this.persist(); this.emit(true, previous)
+    if (!alreadyMoved || next !== proposed) this.reflect(next)
+    this.persist(); this.emit(true, previous)
   }
   deleteShape(id: string): void { this.deleteShapes([id]) }
   deleteShapes(ids: string[]): void {
@@ -245,18 +280,72 @@ export class CanvasEditor {
     this.remember()
     this.document.shapes = this.document.shapes.filter(shape => !removable.has(shape.id))
     this.selectedIds = this.selectedIds.filter(id => !removable.has(id))
+    this.document.selectedShapeIds = [...this.selectedIds]
     for (const id of removable) this.removeObject(id)
     this.syncSelection(); this.persist(); this.emit(true)
   }
-  select(...ids: string[]): void { this.selectedIds = ids.filter(id => this.getShape(id)?.parentId === this.pageId); this.syncSelection(); this.emit(false) }
+  select(...ids: string[]): void {
+    this.selectedIds = [...new Set(ids.filter(id => this.getShape(id)?.parentId === this.pageId))]
+    this.document.selectedShapeIds = [...this.selectedIds]
+    this.syncSelection(); this.persist(); this.emit(false)
+  }
   selectNone(): void { this.select() }
+  /** Clear the live selection while a sidebar is hidden, retaining its saved IDs for return. */
+  clearRuntimeSelection(): void { this.selectedIds = []; this.syncSelection(); this.emit(false) }
+  /** Restore the current page's last saved selection after a hidden tab becomes visible. */
+  restorePersistedSelection(): void { this.select(...(this.document.selectedShapeIds ?? [])) }
   getSelectedShapeIds(): string[] { return [...this.selectedIds] }
   getSelectedShapes(): CanvasShape[] { return this.selectedIds.map(id => this.getShape(id)).filter((shape): shape is CanvasShape => !!shape) }
+  getShapeIdAtEvent(event: MouseEvent): string | undefined {
+    const point = this.canvas.getScenePoint(event)
+    const objects = [...this.canvas.getObjects()].reverse()
+    for (const object of objects) {
+      if (!object.visible || !object.evented || !object.containsPoint(point)) continue
+      const id = this.objectIds.get(object)
+      if (id) return id
+    }
+    return undefined
+  }
+  reorderSelection(direction: 'front' | 'back' | 'forward' | 'backward'): void {
+    const ids = new Set(this.getSelectedShapes().filter(s => !s.isLocked).map(s => s.id))
+    if (!ids.size) return
+    const page = this.getCurrentPageShapes(), ordered = [...page]
+    const reverse = direction === 'front' || direction === 'forward'
+    if (reverse) ordered.reverse()
+    if (direction === 'front' || direction === 'back') ordered.sort((a, b) => Number(ids.has(b.id)) - Number(ids.has(a.id)))
+    else for (let i = 1; i < ordered.length; i++) {
+      const a = ordered[i - 1]!, b = ordered[i]!
+      if (!ids.has(a.id) && ids.has(b.id)) { ordered[i - 1] = b; ordered[i] = a }
+    }
+    if (reverse) ordered.reverse()
+    if (ordered.every((shape, i) => page[i] === shape)) return
+    this.remember()
+    let position = 0
+    this.document.shapes = this.document.shapes.map(shape => shape.parentId === this.pageId ? ordered[position++]! : shape)
+    ordered.forEach((shape, index) => {
+      shape.index = `a${String(index).padStart(10, '0')}`
+      const object = this.objects.get(shape.id)
+      if (object) this.canvas.moveObjectTo(object, index)
+    })
+    this.canvas.requestRenderAll(); this.persist(); this.emit(true)
+  }
+  moveSelectionToPage(pageId?: string): void {
+    const selected = this.getSelectedShapes().filter(shape => !shape.isLocked)
+    if (!selected.length || pageId === this.pageId || (pageId && !this.document.pages.some(page => page.id === pageId))) return
+    this.run(() => {
+      if (!pageId) this.addPage()
+      const destination = pageId ?? this.pageId
+      for (const shape of selected) this.updateShape({ id: shape.id, parentId: destination })
+      if (pageId) this.setCurrentPage(pageId)
+      this.select(...selected.map(shape => shape.id))
+    })
+  }
   getCurrentToolId(): string { return this.tool }
   setCurrentTool(tool: string): void {
     if (tool !== this.tool) {
       this.gestureStart = null
       this.clearGesturePreview()
+      this.clearSnapGuides()
     }
     this.tool = tool; this.canvas.isDrawingMode = tool === 'draw' || tool === 'highlight'
     this.canvas.selection = tool === 'select'; this.canvas.skipTargetFind = tool !== 'select'
@@ -288,7 +377,7 @@ export class CanvasEditor {
       }
     })
   }
-  complete(): void { this.gestureStart = null; this.panStart = null; this.dragging = false; this.clearGesturePreview(); this.setCurrentTool('select') }
+  complete(): void { this.gestureStart = null; this.panStart = null; this.dragging = false; this.clearGesturePreview(); this.clearSnapGuides(); this.setCurrentTool('select') }
   getZoomLevel(): number { return this.canvas.getZoom() }
   getViewportScreenBounds(): CanvasBounds { return canvasBounds(0, 0, this.canvas.width, this.canvas.height) }
   getViewportPageBounds(): CanvasBounds {
@@ -302,6 +391,53 @@ export class CanvasEditor {
     const shape = this.getShape(id); return shape ? canvasBounds(shape.x, shape.y, shape.props.w, shape.props.h) : undefined
   }
   getSelectionPageBounds(): CanvasBounds | undefined { return union(this.selectedIds.map(id => this.getShapePageBounds(id)).filter((b): b is CanvasBounds => !!b)) }
+  alignSelection(mode: 'left' | 'centerX' | 'right' | 'top' | 'centerY' | 'bottom'): void {
+    const selected = this.getSelectedShapes()
+    const movable = selected.filter(shape => !shape.isLocked)
+    if (selected.length < 2 || movable.length === 0) return
+    const bounds = selected.map(shape => this.getShapePageBounds(shape.id)).filter((value): value is CanvasBounds => !!value)
+    if (!bounds.length) return
+    const left = Math.min(...bounds.map(value => value.minX)), right = Math.max(...bounds.map(value => value.maxX))
+    const top = Math.min(...bounds.map(value => value.minY)), bottom = Math.max(...bounds.map(value => value.maxY))
+    const centerX = (left + right) / 2, centerY = (top + bottom) / 2
+    this.run(() => {
+      for (const shape of movable) {
+        const current = this.getShapePageBounds(shape.id)
+        if (!current) continue
+        let dx = 0, dy = 0
+        if (mode === 'left') dx = left - current.minX
+        else if (mode === 'centerX') dx = centerX - (current.minX + current.maxX) / 2
+        else if (mode === 'right') dx = right - current.maxX
+        else if (mode === 'top') dy = top - current.minY
+        else if (mode === 'centerY') dy = centerY - (current.minY + current.maxY) / 2
+        else if (mode === 'bottom') dy = bottom - current.maxY
+        if (Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6) this.updateShape({ id: shape.id, x: shape.x + dx, y: shape.y + dy })
+      }
+    })
+  }
+  matchSelectionSize(mode: 'width' | 'height' | 'both' | 'fit'): void {
+    const selected = this.getSelectedShapes()
+    if (selected.length < 2) return
+    const measured = selected.map(shape => ({ shape, bounds: this.getShapePageBounds(shape.id) })).filter((entry): entry is { shape: CanvasShape; bounds: CanvasBounds } => !!entry.bounds)
+    if (measured.length < 2) return
+    // UI layers are usually the same canvas size; the largest selected layer is
+    // the natural reference (for example the background beneath transparent art).
+    const reference = measured.reduce((best, entry) => (entry.bounds.w * entry.bounds.h > best.bounds.w * best.bounds.h ? entry : best), measured[0]!)
+    const targetW = reference.bounds.w, targetH = reference.bounds.h
+    this.run(() => {
+      for (const { shape, bounds } of measured) {
+        if (shape.id === reference.shape.id || shape.isLocked) continue
+        const props: Partial<CanvasShape['props']> = {}
+        let x = shape.x, y = shape.y
+        if (mode === 'width' || mode === 'both' || mode === 'fit') { props.w = targetW; x += reference.bounds.minX - bounds.minX }
+        if (mode === 'height' || mode === 'both' || mode === 'fit') { props.h = targetH; y += reference.bounds.minY - bounds.minY }
+        if (Object.keys(props).length) this.updateShape({ id: shape.id, x, y, props })
+      }
+    })
+  }
+  autoAlignSelection(): void {
+    this.matchSelectionSize('fit')
+  }
   getShapeGeometry(shape: CanvasShape): { bounds: CanvasBounds } { return { bounds: canvasBounds(0, 0, 2 * shape.props.scale, 2 * shape.props.scale) } }
   setCamera(camera: { x: number; y: number; z: number }): void { this.document.camera = { ...camera }; this.canvas.setViewportTransform([camera.z, 0, 0, camera.z, camera.x, camera.y]); this.viewportChanged(); this.persist() }
   centerOnPoint(point: { x: number; y: number }, _options?: unknown): void { const z = this.getZoomLevel(); this.setCamera({ x: this.canvas.width / 2 - point.x * z, y: this.canvas.height / 2 - point.y * z, z }) }
@@ -329,6 +465,7 @@ export class CanvasEditor {
   private reflectAll(): void {
     this.gestureStart = null
     this.clearGesturePreview()
+    this.clearSnapGuides()
     this.reflecting = true; this.canvas.discardActiveObject(); this.canvas.clear(); this.objects.clear(); this.reflecting = false
     for (const shape of this.getCurrentPageShapes()) this.reflect(shape)
   }
@@ -493,12 +630,28 @@ export class CanvasEditor {
     const selected = (): void => {
       if (this.reflecting) return
       this.selectedIds = this.canvas.getActiveObjects().map(o => this.objectIds.get(o)).filter((id): id is string => !!id)
+      this.document.selectedShapeIds = [...this.selectedIds]
+      this.persist()
       this.emit(false)
     }
     this.canvas.on('selection:created', selected); this.canvas.on('selection:updated', selected); this.canvas.on('selection:cleared', selected)
     this.canvas.on('object:modified', event => {
       if (this.reflecting || !event.target) return
+      this.clearSnapGuides()
       const objects = event.target instanceof ActiveSelection ? event.target.getObjects() : [event.target]
+      if (event.action === 'drag' && event.transform) {
+        // Replacing an already positioned object blanks images while they decode
+        // and breaks the transform of an active selection.
+        const dx = event.target.left - event.transform.original.left, dy = event.target.top - event.transform.original.top
+        if (dx || dy) this.run(() => {
+          for (const object of objects) {
+            const id = this.objectIds.get(object), shape = id && this.getShape(id)
+            if (shape) this.commitShape({ id: shape.id, x: shape.x + dx, y: shape.y + dy }, true)
+          }
+        })
+        this.dragging = false
+        return
+      }
       const updates = objects.map(object => {
         const id = this.objectIds.get(object), shape = id ? this.getShape(id) : undefined
         if (!shape) return null
@@ -510,7 +663,12 @@ export class CanvasEditor {
       this.run(() => { for (const update of updates) this.updateShape(update) })
       this.dragging = false
     })
-    this.canvas.on('object:moving', () => { this.dragging = true; this.canvas.requestRenderAll(); this.emit(false) })
+    this.canvas.on('object:moving', event => {
+      const started = !this.dragging
+      this.dragging = true
+      this.snapMovingTarget(event.target, event.e)
+      if (started) this.emit(false)
+    })
     this.canvas.on('text:editing:exited', event => {
       const id = this.objectIds.get(event.target)
       if (id) this.updateShape({ id, props: { richText: event.target.text } })
@@ -540,7 +698,8 @@ export class CanvasEditor {
     })
     this.canvas.on('mouse:down', event => {
       const e = event.e as MouseEvent
-      this.canvas.wrapperEl.parentElement?.focus({ preventScroll: true })
+      if (e.button === 2) return
+      this.canvas.wrapperEl.parentElement?.parentElement?.focus({ preventScroll: true })
       if (this.tool === 'hand' || this.spaceDown || e.button === 1) {
         this.panStart = { point: event.viewportPoint, transform: [...this.canvas.viewportTransform] }
         this.canvas.selection = false; this.canvas.skipTargetFind = true; return
@@ -563,6 +722,7 @@ export class CanvasEditor {
     this.canvas.on('mouse:up', event => {
       this.erasing = false
       this.dragging = false
+      this.clearSnapGuides()
       if (this.panStart) {
         this.panStart = null; this.canvas.selection = this.tool === 'select'; this.canvas.skipTargetFind = this.tool !== 'select'
         this.document.camera = { x: this.canvas.viewportTransform[4]!, y: this.canvas.viewportTransform[5]!, z: this.getZoomLevel() }; this.persist(); return
@@ -578,7 +738,7 @@ export class CanvasEditor {
       }
       this.emit(false)
     })
-    this.canvas.on('after:render', () => this.renderImageBounds())
+    this.canvas.on('after:render', () => { this.renderImageBounds(); this.renderSnapGuides() })
   }
   handleKeyDown(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null
@@ -586,12 +746,14 @@ export class CanvasEditor {
     const editingText = active instanceof IText
       ? active.isEditing
       : active instanceof Group && active.getObjects().some(object => object instanceof IText && object.isEditing)
-    if (target?.closest('input,textarea,select,[contenteditable=true]') || editingText) return
+    if (target?.closest('input,textarea,select,[contenteditable=true],[role=menu]') || editingText) return
     const modifier = event.ctrlKey || event.metaKey
     if (event.code === 'Space') { this.spaceDown = true; this.canvas.skipTargetFind = true; event.preventDefault() }
     if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); event.shiftKey ? this.redo() : this.undo() }
     else if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); this.redo() }
     else if (modifier && event.key.toLowerCase() === 'a') { event.preventDefault(); this.select(...this.getCurrentPageShapes().filter(s => !s.isLocked).map(s => s.id)) }
+    else if (modifier && ['c', 'x'].includes(event.key.toLowerCase()) && this.selectedIds.length) { event.preventDefault(); this.copySelection(event.key.toLowerCase() === 'x') }
+    else if (modifier && event.key.toLowerCase() === 'v' && this.canPaste()) { event.preventDefault(); this.pasteSelection() }
     else if (modifier && event.key.toLowerCase() === 'd') { event.preventDefault(); this.duplicateSelection() }
     else if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); this.deleteShapes(this.getSelectedShapes().filter(s => !s.isLocked).map(s => s.id)) }
     else if (event.key === 'Escape') { this.complete(); this.selectNone() }
@@ -614,10 +776,84 @@ export class CanvasEditor {
     }
     if (ids.length) this.deleteShapes(ids)
   }
-  duplicateSelection(): void {
-    const ids: string[] = []
-    this.run(() => { for (const shape of this.getSelectedShapes()) { const id = createShapeId(); ids.push(id); this.createShape({ ...copy(shape), id, x: shape.x + 24, y: shape.y + 24, meta: { ...shape.meta, galleryId: undefined } }) } })
-    this.select(...ids)
+  getOrderedSelection(): CanvasShape[] {
+    const ids = new Set(this.selectedIds)
+    return this.getCurrentPageShapes().filter(s => ids.has(s.id))
+  }
+  copySelection(cut = false): void {
+    const shapes = this.getOrderedSelection().filter(shape => !cut || !shape.isLocked)
+    if (!shapes.length) return
+    this.clipboard = copy(shapes)
+    if (cut) this.deleteShapes(shapes.map(s => s.id))
+  }
+  canPaste(): boolean { return !!this.clipboard.length && this.clipboard.every(s => !s.props.assetId || this.getAsset(s.props.assetId)) }
+  pasteSelection(point?: { x: number; y: number }): void {
+    if (this.canPaste()) this.insertCopies(this.clipboard, point)
+  }
+  duplicateSelection(): void { this.insertCopies(this.getOrderedSelection()) }
+  private insertCopies(shapes: CanvasShape[], point?: { x: number; y: number }): void {
+    const bounds = union(shapes.map(s => canvasBounds(s.x, s.y, s.props.w, s.props.h)))
+    if (!bounds) return
+    const dx = point ? point.x - bounds.center.x : 24, dy = point ? point.y - bounds.center.y : 24
+    const copies = shapes.map(shape => ({ ...copy(shape), id: createShapeId(), parentId: this.pageId, isLocked: false,
+      x: shape.x + dx, y: shape.y + dy, meta: { ...shape.meta, galleryId: undefined } }))
+    this.createShapes(copies); this.select(...copies.map(s => s.id))
+  }
+  private clearSnapGuides(): void {
+    if (!this.snapGuides.length && !this.activeSnap.x && !this.activeSnap.y) return
+    this.snapGuides = []
+    this.activeSnap = {}
+    if (!this.disposed) this.canvas.requestRenderAll()
+  }
+  private snapMovingTarget(target: FabricObject, event?: { altKey?: boolean }): void {
+    if (event?.altKey) { this.clearSnapGuides(); return }
+    // Fabric fires object:moving before it refreshes the cached corners.
+    target.setCoords()
+    const rect = target.getBoundingRect()
+    if (!rect || !Number.isFinite(rect.left) || !Number.isFinite(rect.top)) return
+    const movingLeft = rect.left, movingTop = rect.top, movingRight = rect.left + rect.width, movingBottom = rect.top + rect.height
+    const movingCenterX = movingLeft + rect.width / 2, movingCenterY = movingTop + rect.height / 2
+    const movingIds = new Set<string>()
+    const movingObjects = target instanceof ActiveSelection ? target.getObjects() : [target]
+    for (const object of movingObjects) { const id = this.objectIds.get(object); if (id) movingIds.add(id) }
+    const movingX = [movingLeft, movingCenterX, movingRight]
+    const movingY = [movingTop, movingCenterY, movingBottom]
+    const others: CanvasBounds[] = []
+    for (const [id, object] of this.objects) {
+      if (!object.visible || movingIds.has(id)) continue
+      const bounds = this.getShapePageBounds(id)
+      if (bounds) others.push(bounds)
+    }
+    const zoom = this.getZoomLevel()
+    const bestX = snapAxis(movingX, others, 'x', zoom, this.activeSnap.x)
+    const bestY = snapAxis(movingY, others, 'y', zoom, this.activeSnap.y)
+    this.activeSnap = { x: bestX, y: bestY }
+    const dx = bestX ? bestX.target - movingX[bestX.edge]! : 0, dy = bestY ? bestY.target - movingY[bestY.edge]! : 0
+    if (dx !== 0 || dy !== 0) {
+      target.set({ left: target.left + dx, top: target.top + dy })
+      target.setCoords()
+    }
+    const snappedLeft = movingLeft + dx, snappedRight = movingRight + dx, snappedTop = movingTop + dy, snappedBottom = movingBottom + dy
+    const guides: Array<{ axis: 'x' | 'y'; position: number; start: number; end: number }> = []
+    if (bestX) guides.push({ axis: 'x', position: bestX.target, start: Math.min(snappedTop, bestX.other.minY) - 16, end: Math.max(snappedBottom, bestX.other.maxY) + 16 })
+    if (bestY) guides.push({ axis: 'y', position: bestY.target, start: Math.min(snappedLeft, bestY.other.minX) - 16, end: Math.max(snappedRight, bestY.other.maxX) + 16 })
+    this.snapGuides = guides
+  }
+  private renderSnapGuides(): void {
+    if (!this.snapGuides.length) return
+    const ctx = this.canvas.contextContainer, zoom = this.getZoomLevel()
+    ctx.save()
+    ctx.transform(...this.canvas.viewportTransform)
+    ctx.strokeStyle = '#ec4899'
+    ctx.lineWidth = 1 / Math.max(0.02, zoom)
+    ctx.setLineDash([4 / Math.max(0.02, zoom), 3 / Math.max(0.02, zoom)])
+    for (const guide of this.snapGuides) {
+      ctx.beginPath()
+      if (guide.axis === 'x') { ctx.moveTo(guide.position, guide.start); ctx.lineTo(guide.position, guide.end) }
+      else { ctx.moveTo(guide.start, guide.position); ctx.lineTo(guide.end, guide.position) }
+      ctx.stroke()
+    }
+    ctx.restore()
   }
   private renderImageBounds(): void {
     const ctx = this.canvas.contextContainer, z = this.getZoomLevel()

@@ -38,6 +38,7 @@ import { extensionFor, fetchGalleryItemBlob, persistGalleryRecord } from './gall
 import { imageVersionKey } from './image-result-node.js'
 import { autoSaveStudioResult, canvasToolbarCenteredGridFitWidth, confirmedProviderSelection, keepSelection, keepStudioComparison, readStudioProviderParams, recreateStudioReferencePreview, rememberStudioProviderParams, resolveStudioProviderPicker, restoreStudioProviderParams, revokeStudioReferencePreviews, saveStudioGalleryEntry, studioDeleteNeedsTombstone, studioDeleteStillOwns, studioFormActionAfterConfigLoad, studioFormReference, studioProviderOutputParamsEqual, studioSession, studioUnmountView, writeStudioProviderParams, type StudioFormState, type StudioProviderOutputParams, type StudioProviderOutputParamsMap, type StudioViewState } from './studio-session.js'
 import { copyImageBlob, downloadBlobUrl, formatRelativeTime } from './browser-image-utils.js'
+import { readBooleanPreference, writeBooleanPreference } from './ui-preferences.js'
 import { buildComparisonTargets, comparisonOptionUnion, comparisonOutputOptions, initialComparisonProviders } from './multi-model-compare.js'
 import { WatermarkControl } from './watermark-control.js'
 import { clearStudioTlCanvases, StudioTlCanvas } from './tl/studio-tl-canvas.js'
@@ -181,6 +182,7 @@ type CopyKey = keyof typeof COPY.zh
 
 /** localStorage flag remembering that the one-time infinite-canvas hint was dismissed. */
 const INFINITE_CANVAS_HINT_KEY = 'dsh-ig-infinite-canvas-hint-dismissed'
+const RECENT_RAIL_COLLAPSED_KEY = 'dsh-ig-studio-recent-rail-collapsed'
 
 export interface StudioWorkspaceProps {
   workspaceId?: string | undefined
@@ -233,7 +235,8 @@ export const StudioView: FC<{
   const [editPromptText, setEditPromptText] = useState('')
   const [editPromptFolder, setEditPromptFolder] = useState('')
   const [movingFav, setMovingFav] = useState<{ kind: 'prompt', id: string, folderId: string | undefined } | null>(null)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [recentRailPreference] = useState(() => readBooleanPreference(RECENT_RAIL_COLLAPSED_KEY))
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => recentRailPreference ?? false)
   /** Manual-only collapse for the right generate form; the form stays put in
    *  narrow seats because it is the primary generation surface. Starts folded
    *  when the studio opens straight into the infinite canvas. */
@@ -247,7 +250,12 @@ export const StudioView: FC<{
   const canvasToolbarNaturalWidthRef = useRef(0)
   const [canvasToolbarCompact, setCanvasToolbarCompact] = useState(false)
   /** Set once the user toggles the rail by hand; auto-folding then stands down for this mount. */
-  const railToggledByUserRef = useRef(false)
+  const railToggledByUserRef = useRef(recentRailPreference !== undefined)
+  const toggleRecentRailByUser = (collapsed: boolean): void => {
+    railToggledByUserRef.current = true
+    setSidebarCollapsed(collapsed)
+    writeBooleanPreference(RECENT_RAIL_COLLAPSED_KEY, collapsed)
+  }
   const [visibleLimit, setVisibleLimit] = useState(30)
   const [favoriteLimit, setFavoriteLimit] = useState(60)
   // Stable dispatchers keep memoized rail tiles from re-rendering on every
@@ -1693,7 +1701,7 @@ export const StudioView: FC<{
               <button
                 type="button"
                 className="dsh-ig-collapse-btn"
-                onClick={() => { railToggledByUserRef.current = true; setSidebarCollapsed(true) }}
+                onClick={() => toggleRecentRailByUser(true)}
                 title={t('collapseSidebar')}
               >
                 <PanelLeftClose size={15} />
@@ -1827,7 +1835,7 @@ export const StudioView: FC<{
               {sidebarCollapsed && (
                 <button
                   type="button"
-                  onClick={() => { railToggledByUserRef.current = true; setSidebarCollapsed(false) }}
+                  onClick={() => toggleRecentRailByUser(false)}
                   title={t('expandSidebar')}
                 >
                   <PanelLeft size={14} />
