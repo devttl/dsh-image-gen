@@ -1,5 +1,6 @@
 export const PLUGIN_STYLE = `
 .dsh-ig-card{list-style:none;border:0;background:none;padding:0}
+.dsh-ig-settings-card{box-sizing:border-box;width:min(100%,1200px);max-height:calc(100vh - 24px);overflow-y:auto;margin:0 auto;padding:0 24px 32px;overscroll-behavior:contain;scrollbar-width:none;-ms-overflow-style:none}.dsh-ig-settings-card::-webkit-scrollbar{display:none;width:0;height:0}
 .dsh-ig-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 0 6px}
 .dsh-ig-head-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
 .dsh-ig-title{display:block;font-size:15px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary,inherit)}
@@ -30,6 +31,10 @@ export const PLUGIN_STYLE = `
 .dsh-ig-link{color:var(--dsw-alias-label-link,#2563eb);text-decoration:none;white-space:nowrap}.dsh-ig-link:hover{text-decoration:underline}
 .dsh-ig-hint-error{color:var(--dsw-alias-label-error,#d33)}
 .dsh-ig-status-error{color:var(--dsw-alias-label-error,#d33);font-weight:500}
+.dsh-ig-status-warning{color:var(--dsw-alias-state-warning,#b45309);font-weight:600}
+.dsh-ig-version-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 12px;margin:0 0 12px;border:1px solid var(--dsw-alias-border-l2,#e8ebf0);border-radius:8px;background:var(--dsw-alias-bg-layer-2,transparent)}
+.dsh-ig-version-card>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dsh-ig-settings-entry,.dsh-ig-settings-top-entry{position:relative}.dsh-ig-settings-top-entry{margin-left:auto}.dsh-ig-settings-top-entry + .dsh-ig-settings-top-entry{margin-left:0}.dsh-ig-update-dot{position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-1,#fff)}
 .dsh-ig-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l2,#eee)}
 .dsh-ig-check-row{display:flex;align-items:center;gap:8px;cursor:pointer}
 .dsh-ig-check-row input[type=checkbox]{width:15px;height:15px;accent-color:var(--dsw-alias-brand-primary,#4c78ff);margin:0}

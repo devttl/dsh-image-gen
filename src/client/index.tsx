@@ -1,9 +1,10 @@
 import { installDatalistScrollFix } from './datalist-scroll-fix.js'
 import { compatEditFormat } from '../watermark.js'
-import { useEffect, useId, useState, useRef, type ChangeEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useState, useRef, type ChangeEvent, type FormEvent } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { fetchSettingsHealth, settingsState, type SettingsScopeSnapshot, type SettingsState } from './settings-state.js'
+import { fetchLatestVersion, IMAGE_GENERATION_VERSION, makeVersionState, versionCheckError, type VersionCheckState } from './version-check.js'
 import type { SettingsHealth } from '../shared.js'
 export type { SettingsScopeSnapshot } from './settings-state.js'
 export interface SettingsScope<T> {
@@ -259,6 +260,24 @@ export function apply(ctx: Context): void {
     ?? settingsScopeApi?.bind<ImageSettings>({ namespace: IMAGE_GENERATION_NAMESPACE })
     ?? degradedScope<ImageSettings>()
   const locale = ctx.get('locale') as LocaleService | undefined
+  let openPluginSettings: () => void = () => { window.dispatchEvent(new CustomEvent('dsh-image-gen:open-settings')) }
+  let openPluginDetail: () => void = () => { window.dispatchEvent(new CustomEvent('dsh-image-gen:open-detail')) }
+  ;(ctx.inject as unknown as (services: string[], callback: (owner: Context) => void) => void)(['layout'], owner => {
+    const layout = owner.get('layout') as { selectPanel?: (panelId: unknown) => void } | undefined
+    if (typeof layout?.selectPanel === 'function') {
+      openPluginSettings = () => layout.selectPanel?.('image-gen-settings')
+      openPluginDetail = () => {
+      layout.selectPanel?.('plugins')
+      // The Plugins panel owns detail navigation; after switching panels, click
+      // the current bundle row so the user lands on this plugin's detail page.
+      globalThis.setTimeout(() => {
+        const nodes = Array.from(document.querySelectorAll<HTMLElement>('button,[role="button"]'))
+        const row = nodes.find(node => /dsh-image-gen/i.test(node.textContent ?? ''))
+        row?.click()
+      }, 80)
+      }
+    }
+  })
   const promotion = { enabled: false }
   ctx.effect(() => installDatalistScrollFix() || (() => {}), 'dsh-image-gen: datalist scroll handling')
 
@@ -361,14 +380,15 @@ export function apply(ctx: Context): void {
   const injectSettingsItem = (owner: Context): void => {
     const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
     const injectSettingsFace = (): SettingsFace => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale, credentialEvents })
-    ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('plugins.bundle.config', () => ownerRegister({
-      name: 'plugins.bundle.config',
-      // Keyed slots select by bundle package name, and this plugin ships as the
-      // 'dsh-image-gen' bundle.
-      key: 'dsh-image-gen',
-      locale,
-      inject: injectSettingsFace,
-    }, ImageGenerationSettingsCard))
+    // The version check belongs below the included component list on the
+    // bundle detail page, so use the detail section seat instead of the bundle
+    // config seat (which renders above that list).
+    ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('plugins.detail.section', () => ownerRegister({
+      name: 'plugins.detail.section',
+      id: 'dsh-image-gen-version',
+      order: 100,
+      label: () => '版本检查',
+    }, PluginBundleVersionCard))
     ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('settings.plugin.item', () => ownerRegister({
       name: 'settings.plugin.item',
       key: IMAGE_GENERATION_NAMESPACE,
@@ -431,6 +451,11 @@ export function apply(ctx: Context): void {
   }
   /** False while the host core exposes no credentials service (preview cores). */
   const credentialsAvailable = (): boolean => credentialsRef.current !== undefined
+  ;(ctx.slots.inject as SlotInject)('main', () => register({
+    name: 'main',
+    key: 'image-gen-settings',
+    inject: () => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale, credentialEvents }),
+  }, ImageGenerationSettingsCard))
   injectSettingsItem(ctx)
   injectComposerPill(ctx)
   // Preview cores can expose the credentials service after this plugin loads:
@@ -471,7 +496,7 @@ export function apply(ctx: Context): void {
       const active = locale?.getSnapshot?.()?.active
       return active?.startsWith('en') ? 'Gallery' : '画廊'
     },
-    inject: () => ({ locale, credentialEvents }),
+      inject: () => ({ locale, credentialEvents, onOpenSettings: openPluginSettings, onOpenPluginDetail: openPluginDetail }),
   }, GalleryViewTab))
 
   // 4. Global left-sidebar panel (DSH `main` + `sidebar.panellist`). Both
@@ -483,6 +508,8 @@ export function apply(ctx: Context): void {
     inject: (): GalleryViewTabProps => ({
       locale,
       credentialEvents,
+      onOpenSettings: openPluginSettings,
+      onOpenPluginDetail: openPluginDetail,
       inSidebar: false,
       defaultTab: 'gallery',
     }),
@@ -531,6 +558,8 @@ export function apply(ctx: Context): void {
         inject: (): GalleryViewTabProps => ({
           locale,
           credentialEvents,
+          onOpenSettings: openPluginSettings,
+          onOpenPluginDetail: openPluginDetail,
           inSidebar: true,
           defaultTab: 'studio',
           initialCanvasSurface: 'infinite',
@@ -538,6 +567,27 @@ export function apply(ctx: Context): void {
       }, GalleryViewTab))
     },
   )
+}
+
+/** Minimal configuration entry for the bundle detail page. It does not rely on
+ * the legacy settings face, so the version/update UI remains visible on hosts
+ * that only provide the keyed bundle slot. */
+function PluginBundleVersionCard() {
+  const [state, setState] = useState<VersionCheckState>({ status: 'idle', current: IMAGE_GENERATION_VERSION })
+  const check = useCallback(() => {
+    setState(current => ({ ...current, status: 'checking' }))
+    void fetchLatestVersion().then(latest => setState(makeVersionState(latest))).catch(error => setState(versionCheckError(error)))
+  }, [])
+  useEffect(() => { check() }, [check])
+  return <div className="dsh-ig-version-card" role="status">
+    <div>
+      <span className="dsh-ig-label">版本</span>
+      <span className="dsh-ig-hint">当前版本：v{IMAGE_GENERATION_VERSION}</span>
+      {state.status === 'ready' ? <span className={`dsh-ig-status${state.updateAvailable ? ' dsh-ig-status-warning' : ''}`}>{state.updateAvailable ? `发现新版本：v${state.latest}` : '已是最新版本'}</span> : null}
+      {state.status === 'error' ? <span className="dsh-ig-status dsh-ig-status-error">版本检查失败：{state.error}</span> : null}
+    </div>
+    <button type="button" className="dsh-ig-btn-secondary" onClick={check} disabled={state.status === 'checking'}>{state.status === 'checking' ? '检查中…' : '重新检查'}</button>
+  </div>
 }
 
 function asModernUiConversation(value: unknown): ModernUiConversation | undefined {
@@ -815,17 +865,27 @@ function rowsFromSettings(value: ImageSettings | undefined): ProviderRows {
 
 /** Edit each provider independently, pick an explicit default, and verify keys inline. */
 export function ImageGenerationSettingsCard(props: SettingsCardProps) {
+  // The bundle detail page can mount this keyed slot without the legacy
+  // settings face. Keep the version/update card visible in that case instead
+  // of crashing the whole configuration region.
+  const effectiveScope = props.scope ?? degradedScope<ImageSettings>()
+  const effectiveCredentials: CredentialsRemote = props.credentials ?? {
+    describe: async () => ({ ok: false as const }),
+    set: async () => ({ ok: false as const, error: { message: 'credentials service unavailable' } }),
+    unset: async () => ({ ok: false as const, error: { message: 'credentials service unavailable' } }),
+  }
+  const effectiveCredentialsAvailable = props.credentialsAvailable ?? (() => false)
   // Always open: DSH renders this card inside the plugin's own page, so the
   // old click-to-expand header (and the card chrome around the fields) is gone
   // — the fields sit directly on the page. `open` stays as the flag the
   // health/login effects gate on, and is now simply always true.
   const [open] = useState(true)
-  const [snapshot, setSnapshot] = useState(() => props.scope.getSnapshot())
+  const [snapshot, setSnapshot] = useState(() => effectiveScope.getSnapshot())
   const [health, setHealth] = useState<SettingsHealth>()
   const state = settingsState(snapshot, health)
   const settingsWritable = state === 'ready'
   const [lang, setLang] = useState(() => (props.locale?.getSnapshot?.()?.active?.startsWith('en') ? 'en' : 'zh'))
-  const [defaultProvider, setDefaultProvider] = useState<Provider>(() => props.scope.getSnapshot().value?.provider ?? 'google')
+  const [defaultProvider, setDefaultProvider] = useState<Provider>(() => effectiveScope.getSnapshot().value?.provider ?? 'google')
   const [providerMessage, setProviderMessage] = useState('')
   const [providerMessageIsError, setProviderMessageIsError] = useState(false)
   const [advancedExpanded, setAdvancedExpanded] = useState(false)
@@ -840,21 +900,21 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     return { mode: value?.mode ?? 'inherit', url: value?.url ?? '' }
   }
   const [providerProxyMessages, setProviderProxyMessages] = useState<Record<string, { text: string; error: boolean }>>({})
-  const [cloudTimeoutSeconds, setCloudTimeoutSeconds] = useState(() => (props.scope.getSnapshot().value?.cloudTimeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS) / 1000)
+  const [cloudTimeoutSeconds, setCloudTimeoutSeconds] = useState(() => (effectiveScope.getSnapshot().value?.cloudTimeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS) / 1000)
   const [cloudTimeoutMessage, setCloudTimeoutMessage] = useState('')
-  const [saveToWorkspace, setSaveToWorkspace] = useState(() => props.scope.getSnapshot().value?.saveToWorkspace ?? true)
-  const [workspaceFolder, setWorkspaceFolder] = useState(() => props.scope.getSnapshot().value?.workspaceFolder ?? 'dsh-image-gen')
-  const [showPill, setShowPill] = useState(() => props.scope.getSnapshot().value?.showProviderPill === true)
+  const [saveToWorkspace, setSaveToWorkspace] = useState(() => effectiveScope.getSnapshot().value?.saveToWorkspace ?? true)
+  const [workspaceFolder, setWorkspaceFolder] = useState(() => effectiveScope.getSnapshot().value?.workspaceFolder ?? 'dsh-image-gen')
+  const [showPill, setShowPill] = useState(() => effectiveScope.getSnapshot().value?.showProviderPill === true)
   const [uiMessage, setUiMessage] = useState('')
   const [uiMessageIsError, setUiMessageIsError] = useState(false)
   const [workspaceMessage, setWorkspaceMessage] = useState('')
   const [workspaceMessageIsError, setWorkspaceMessageIsError] = useState(false)
-  const [rows, setRows] = useState<ProviderRows>(() => rowsFromSettings(props.scope.getSnapshot().value))
+  const [rows, setRows] = useState<ProviderRows>(() => rowsFromSettings(effectiveScope.getSnapshot().value))
   // Last persisted derivation per row: a field is only re-adopted while the
   // draft still mirrors it, so unrelated snapshot changes (a proxy-only save)
   // never reset in-progress edits (#180 review).
   const persistedRows = useRef<Partial<Record<ProviderRowTarget, Partial<ProviderRowState>>>>({})
-  const [compatChannels, setCompatChannels] = useState<OpenAICompatChannel[]>(() => resolveOpenAICompatChannels(props.scope.getSnapshot().value ?? {}).slice(1))
+  const [compatChannels, setCompatChannels] = useState<OpenAICompatChannel[]>(() => resolveOpenAICompatChannels(effectiveScope.getSnapshot().value ?? {}).slice(1))
   // Bumped by host credential events so every badge re-checks without remounting.
   const [keyTick, setKeyTick] = useState(0)
   // Subscription login state per provider, read from the host login-status route.
@@ -867,15 +927,25 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   // polling until each lands as logged-in (or the loopback window expires), so
   // the badge flips without closing and reopening the settings card.
   const [subPending, setSubPending] = useState<Array<{ provider: SubscriptionProvider; startedAt: number }>>([])
+  const [versionState, setVersionState] = useState<VersionCheckState>({ status: 'idle', current: IMAGE_GENERATION_VERSION })
+  const checkVersion = useCallback(() => {
+    if (versionState.status === 'checking') return
+    setVersionState(current => ({ ...current, status: 'checking' }))
+    const controller = new AbortController()
+    void fetchLatestVersion(controller.signal).then(latest => setVersionState(makeVersionState(latest))).catch(error => {
+      if (!controller.signal.aborted) setVersionState(versionCheckError(error))
+    })
+  }, [versionState.status])
+  useEffect(() => { checkVersion() }, [])
 
   useEffect(() => {
-    const sync = (): void => { setSnapshot(props.scope.getSnapshot()) }
-    const unsubscribe = props.scope.subscribe(sync)
+    const sync = (): void => { setSnapshot(effectiveScope.getSnapshot()) }
+    const unsubscribe = effectiveScope.subscribe(sync)
     // The host may accept its first view between render and subscription.
     // Re-read after subscribing so the card cannot stay in a stale loading state.
     sync()
     return unsubscribe
-  }, [props.scope])
+  }, [effectiveScope])
   useEffect(() => {
     if (!open || snapshot.mode === 'memory') return undefined
     const controller = new AbortController()
@@ -1014,7 +1084,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   const settingsMessage = state === 'ready' ? undefined : t(stateMessages[state])
   const saveSetting = async (field: string, value: unknown): Promise<void> => {
     if (settingsMessage !== undefined) throw new Error(settingsMessage)
-    await writeSetting(props.scope, field, value, t('settingsWriteRejected'))
+    await writeSetting(effectiveScope, field, value, t('settingsWriteRejected'))
   }
 
   const saveProviderProxy = async (provider: Provider): Promise<void> => {
@@ -1030,7 +1100,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     pendingProxySave.current = true
     setProviderProxyBusy(provider)
     try {
-      const current = props.scope.getSnapshot().value?.providerProxies ?? {}
+      const current = effectiveScope.getSnapshot().value?.providerProxies ?? {}
       const updated: ProviderProxySettings = { ...current, [provider]: { mode: draft.mode, ...(draft.mode === 'proxy' ? { url: draft.url.trim() } : {}) } }
       await saveSetting('providerProxies', updated)
       setProviderProxyDrafts(drafts => {
@@ -1092,8 +1162,8 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     persistedRows.current = persisted
   }, [snapshot])
 
-  const credentials = props.credentials
-  const credentialsAvailable = props.credentialsAvailable
+  const credentials = effectiveCredentials
+  const credentialsAvailable = effectiveCredentialsAvailable
   useEffect(() => {
     let active = true
     const targets: Array<{ key: ProviderRowTarget; keyRef: string }> = [
@@ -1171,7 +1241,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
         setCompatChannels(nextChannels)
         if (row.keyInput.trim().length > 0) {
           if (!credentialsAvailable()) throw new Error(t('credentialsUnavailable'))
-          const response = await props.credentials.set(channel.keyRef, row.keyInput.trim())
+           const response = await effectiveCredentials.set(channel.keyRef, row.keyInput.trim())
           if (!response.ok) throw new Error(response.error?.message ?? t('saveKeyFailed'))
           updateRow(target, { keyInput: '', keyStatus: 'configured' })
         }
@@ -1222,7 +1292,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
           const keyRef = cloudCredentialRef(provider)
           if (keyRef === undefined) throw new Error(t('comfyuiNoKey'))
           if (!credentialsAvailable()) throw new Error(t('credentialsUnavailable'))
-          const response = await props.credentials.set(keyRef, row.keyInput.trim())
+           const response = await effectiveCredentials.set(keyRef, row.keyInput.trim())
           if (!response.ok) throw new Error(response.error?.message ?? t('saveKeyFailed'))
           updateRow(target, { keyInput: '', keyStatus: 'configured' })
         }
@@ -1298,9 +1368,9 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     if (isSubscriptionProvider(provider)) return undefined
     const address = row.baseURL.trim()
     if (address.length === 0) return t('endpointRequired')
-    const savedAddress = channel === undefined ? baseURLOf(provider, props.scope.getSnapshot().value) : channel.baseURL
+    const savedAddress = channel === undefined ? baseURLOf(provider, effectiveScope.getSnapshot().value) : channel.baseURL
     if (address !== savedAddress.trim()) return t('saveEndpointFirst')
-    if (provider === 'google' && row.googleNative !== (props.scope.getSnapshot().value?.googleNative === true)) return t('saveGoogleProtocolFirst')
+    if (provider === 'google' && row.googleNative !== (effectiveScope.getSnapshot().value?.googleNative === true)) return t('saveGoogleProtocolFirst')
     return undefined
   }
 
@@ -1374,13 +1444,13 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     const target = channel === undefined ? provider : compatChannelRowKey(channel.id)
     const keyRef = channel === undefined ? cloudCredentialRef(provider) : channel.keyRef
     if (keyRef === undefined) return
-    if (typeof props.credentials.unset !== 'function') {
+    if (typeof effectiveCredentials.unset !== 'function') {
       updateRow(target, { message: t('clearKeyUnsupported'), messageIsError: true })
       return
     }
     updateRow(target, { saving: true, message: '', messageIsError: false })
     try {
-      const response = await props.credentials.unset(keyRef)
+      const response = await effectiveCredentials.unset(keyRef)
       if (!response.ok) throw new Error(response.error?.message ?? t('clearKeyFailed'))
       updateRow(target, { keyStatus: 'missing', keyInput: '', testResult: undefined, message: t('keyCleared'), messageIsError: false })
     } catch (cause) {
@@ -2015,7 +2085,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   }
 
   return (
-    <li className="dsh-ig-card">
+    <li className="dsh-ig-card dsh-ig-settings-card">
       <div className="dsh-ig-head">
         <span className="dsh-ig-head-text">
           <span className="dsh-ig-title">{t('title')}</span>
@@ -2023,6 +2093,22 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
         </span>
       </div>
       <div className="dsh-ig-body">
+          <div className="dsh-ig-version-card" role="status">
+            <div>
+              <span className="dsh-ig-label">{lang === 'en' ? 'Version' : '版本'}</span>
+              <span className="dsh-ig-hint">{lang === 'en' ? `Current: v${IMAGE_GENERATION_VERSION}` : `当前版本：v${IMAGE_GENERATION_VERSION}`}</span>
+              {versionState.status === 'ready' ? (
+                <span className={`dsh-ig-status${versionState.updateAvailable ? ' dsh-ig-status-warning' : ''}`}>
+                  {versionState.updateAvailable
+                    ? (lang === 'en' ? `New version available: v${versionState.latest}` : `发现新版本：v${versionState.latest}`)
+                    : (lang === 'en' ? 'Already the latest version' : '已是最新版本')}
+                </span>
+              ) : versionState.status === 'error' ? <span className="dsh-ig-status dsh-ig-status-error">{lang === 'en' ? 'Version check failed' : '版本检查失败'}</span> : null}
+            </div>
+            <button type="button" className="dsh-ig-btn-secondary" onClick={checkVersion} disabled={versionState.status === 'checking'}>
+              {versionState.status === 'checking' ? (lang === 'en' ? 'Checking…' : '检查中…') : (lang === 'en' ? 'Check for updates' : '重新检查')}
+            </button>
+          </div>
           {settingsMessage !== undefined ? <p className="dsh-ig-status dsh-ig-status-readonly" role="note">{settingsMessage}</p> : null}
           <div className="dsh-ig-field">
             <span className="dsh-ig-label">{t('defaultProvider')}</span>

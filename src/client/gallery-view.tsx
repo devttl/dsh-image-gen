@@ -9,6 +9,7 @@ import { DELETE_ROUTE, IMPORT_ROUTE, STORAGE_STATS_ROUTE, ZIP_CANCEL_ROUTE, ZIP_
 import {
   Image as ImageIcon,
   SlidersHorizontal,
+  Settings2,
   Heart,
   Search,
   Copy,
@@ -59,6 +60,7 @@ import { canUseServerZip, deleteVaultOriginals, extensionFor, fetchGalleryItemBl
 import { formatCardMeta, formatRelativeTime, getItemRatio } from './gallery-format.js'
 import { GalleryCard, type GalleryCardActions } from './gallery-card.js'
 import { GalleryGifBar, GalleryGifDownload, GalleryGifStage, useGalleryGifPreview } from './gif-gallery.js'
+import { fetchLatestVersion, IMAGE_GENERATION_VERSION, makeVersionState, type VersionCheckState } from './version-check.js'
 
 const GALLERY_RENDER_BATCH = 120
 /** Host-provided locale service; `active` may be missing before the locale loads. */
@@ -94,10 +96,12 @@ export interface GalleryViewTabProps {
    * conversation tab, where the hook is optional).
    */
   useTabInfo?: (() => { tab?: { visible?: boolean } }) | undefined
+  onOpenSettings?: () => void
+  onOpenPluginDetail?: () => void
 }
 
 export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
-  const { locale, sessionId, useSessions, useWorkspaces, credentialEvents, inSidebar, defaultTab, initialCanvasSurface, useTabInfo } = props
+  const { locale, sessionId, useSessions, useWorkspaces, credentialEvents, inSidebar, defaultTab, initialCanvasSurface, useTabInfo, onOpenSettings, onOpenPluginDetail } = props
   const [activeTab, setActiveTab] = useState<TabKey>(defaultTab ?? 'gallery')
   const [studioDraft, setStudioDraft] = useState<string | undefined>(undefined)
   const [studioReference, setStudioReference] = useState<File | undefined>(undefined)
@@ -122,6 +126,12 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   })
   const [serverWorkspaces, setServerWorkspaces] = useState<StudioWorkspaceInfo[]>([])
   const [serverActiveRoot, setServerActiveRoot] = useState<string | null>(null)
+  const [versionState, setVersionState] = useState<VersionCheckState>({ status: 'idle', current: IMAGE_GENERATION_VERSION })
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetchLatestVersion(controller.signal).then(latest => setVersionState(makeVersionState(latest))).catch(() => {})
+    return () => controller.abort()
+  }, [])
 
   useEffect(() => {
     try {
@@ -1269,6 +1279,27 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
         >
           <Heart size={15} />
           <span>{t('tabFavorites')}</span>
+        </button>
+        <button
+          type="button"
+          className="dsh-ig-studio-tab-btn dsh-ig-settings-top-entry"
+          title={locale?.getSnapshot?.()?.active?.startsWith('en') ? 'Plugin settings' : '插件设置'}
+          aria-label={locale?.getSnapshot?.()?.active?.startsWith('en') ? 'Plugin settings' : '插件设置'}
+          onClick={() => onOpenSettings?.()}
+        >
+          <Settings2 size={15} />
+          <span>{locale?.getSnapshot?.()?.active?.startsWith('en') ? 'Plugin settings' : '插件设置'}</span>
+        </button>
+        <button
+          type="button"
+          className="dsh-ig-studio-tab-btn dsh-ig-settings-top-entry"
+          title={locale?.getSnapshot?.()?.active?.startsWith('en') ? 'Plugin details' : '插件详情'}
+          aria-label={locale?.getSnapshot?.()?.active?.startsWith('en') ? 'Plugin details' : '插件详情'}
+          onClick={() => onOpenPluginDetail?.()}
+        >
+          <SlidersHorizontal size={15} />
+          <span>{locale?.getSnapshot?.()?.active?.startsWith('en') ? 'Plugin details' : '插件详情'}</span>
+          {versionState.status === 'ready' && versionState.updateAvailable ? <span className="dsh-ig-update-dot" aria-label={locale?.getSnapshot?.()?.active?.startsWith('en') ? 'Update available' : '有新版本'} /> : null}
         </button>
       </header>
 
