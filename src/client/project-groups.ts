@@ -4,6 +4,7 @@ export interface ProjectTitleHint {
   workspaceId?: string | undefined
   path?: string | undefined
   title?: string | undefined
+  sessionIds?: readonly string[] | undefined
 }
 
 export interface ProjectGroup<T extends GalleryItem = GalleryItem> {
@@ -22,11 +23,17 @@ function basename(path: string): string {
   return parts.at(-1) ?? path
 }
 
-function projectKey(item: Pick<GalleryItem, 'workspacePath' | 'workspaceId' | 'sessionId'>): string {
-  if (item.workspacePath !== undefined && item.workspacePath.trim() !== '') return `path:${normalizePath(item.workspacePath)}`
-  if (item.workspaceId !== undefined && item.workspaceId.trim() !== '') return `workspace:${item.workspaceId}`
-  if (item.sessionId !== undefined && item.sessionId.trim() !== '') return `session:${item.sessionId}`
-  return 'unassigned'
+function workspacePathOf(
+  item: Pick<GalleryItem, 'workspacePath' | 'workspaceId' | 'sessionId'>,
+  hints: readonly ProjectTitleHint[],
+): string | undefined {
+  const directPath = item.workspacePath?.trim()
+  if (directPath) return directPath
+  const hint = hints.find(candidate =>
+    (item.workspaceId !== undefined && candidate.workspaceId === item.workspaceId)
+    || (item.sessionId !== undefined && candidate.sessionIds?.includes(item.sessionId)),
+  )
+  return hint?.path?.trim() || undefined
 }
 
 function labelFor(
@@ -34,15 +41,8 @@ function labelFor(
   hints: readonly ProjectTitleHint[],
   unassignedLabel: string,
 ): { label: string; path?: string } {
-  const path = item.workspacePath?.trim() || undefined
-  const hint = hints.find(candidate =>
-    (item.workspaceId !== undefined && candidate.workspaceId === item.workspaceId)
-    || (path !== undefined && candidate.path !== undefined && normalizePath(candidate.path) === normalizePath(path)),
-  )
-  if (hint?.title?.trim()) return { label: hint.title.trim(), ...(path === undefined ? {} : { path }) }
+  const path = workspacePathOf(item, hints)
   if (path !== undefined) return { label: basename(path), path }
-  if (item.workspaceId?.trim()) return { label: item.workspaceId.trim() }
-  if (item.sessionId?.trim()) return { label: item.sessionId.trim() }
   return { label: unassignedLabel }
 }
 
@@ -53,7 +53,8 @@ export function groupGalleryItems<T extends GalleryItem>(
 ): ProjectGroup<T>[] {
   const groups = new Map<string, ProjectGroup<T>>()
   for (const item of items) {
-    const key = projectKey(item)
+    const path = workspacePathOf(item, options.hints ?? [])
+    const key = path === undefined ? 'unassigned' : `path:${normalizePath(path)}`
     let group = groups.get(key)
     if (group === undefined) {
       const info = labelFor(item, options.hints ?? [], options.unassignedLabel)

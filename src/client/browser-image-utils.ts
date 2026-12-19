@@ -217,15 +217,20 @@ export function createZipBlob(files: ZipFileInput[]): Blob {
 export async function createImageThumbnail(source: Blob, width: number): Promise<Blob> {
   if (typeof createImageBitmap !== 'function') return source
   try {
-    const bitmap = await createImageBitmap(source, { resizeWidth: width, resizeQuality: 'high' })
+    const bitmap = await createImageBitmap(source)
     try {
+      const outputSize = Math.max(1, Math.round(width))
       const canvas: HTMLCanvasElement | OffscreenCanvas =
         typeof OffscreenCanvas === 'function'
-          ? new OffscreenCanvas(bitmap.width, bitmap.height)
-          : Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height })
+          ? new OffscreenCanvas(outputSize, outputSize)
+          : Object.assign(document.createElement('canvas'), { width: outputSize, height: outputSize })
       const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
       if (!context) return source
-      context.drawImage(bitmap, 0, 0)
+      const scale = outputSize / Math.max(bitmap.width, bitmap.height)
+      const drawWidth = Math.max(1, Math.round(bitmap.width * scale))
+      const drawHeight = Math.max(1, Math.round(bitmap.height * scale))
+      context.clearRect(0, 0, outputSize, outputSize)
+      context.drawImage(bitmap, Math.floor((outputSize - drawWidth) / 2), Math.floor((outputSize - drawHeight) / 2), drawWidth, drawHeight)
       if (typeof OffscreenCanvas === 'function' && canvas instanceof OffscreenCanvas) {
         return await canvas.convertToBlob({ type: 'image/webp', quality: 0.82 })
       }
@@ -287,15 +292,17 @@ export async function createVisibleImageThumbnail(source: Blob, width: number): 
         const cropBottom = Math.min(bitmap.height, Math.ceil((maxY + 1) / scanScale) + padding)
         const cropWidth = Math.max(1, cropRight - cropX)
         const cropHeight = Math.max(1, cropBottom - cropY)
-        const outputWidth = Math.max(1, Math.round(width))
-        const outputHeight = Math.max(1, Math.round(outputWidth * cropHeight / cropWidth))
+        const outputSize = Math.max(1, Math.round(width))
+        const scale = outputSize / Math.max(cropWidth, cropHeight)
+        const drawWidth = Math.max(1, Math.round(cropWidth * scale))
+        const drawHeight = Math.max(1, Math.round(cropHeight * scale))
         const canvas: HTMLCanvasElement | OffscreenCanvas = typeof OffscreenCanvas === 'function'
-          ? new OffscreenCanvas(outputWidth, outputHeight)
-          : Object.assign(document.createElement('canvas'), { width: outputWidth, height: outputHeight })
+          ? new OffscreenCanvas(outputSize, outputSize)
+          : Object.assign(document.createElement('canvas'), { width: outputSize, height: outputSize })
         const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
         if (!context) return createImageThumbnail(source, width)
-        context.clearRect(0, 0, outputWidth, outputHeight)
-        context.drawImage(bitmap, cropX, cropY, cropWidth, cropHeight, 0, 0, outputWidth, outputHeight)
+        context.clearRect(0, 0, outputSize, outputSize)
+        context.drawImage(bitmap, cropX, cropY, cropWidth, cropHeight, Math.floor((outputSize - drawWidth) / 2), Math.floor((outputSize - drawHeight) / 2), drawWidth, drawHeight)
         if (typeof OffscreenCanvas === 'function' && canvas instanceof OffscreenCanvas) {
           return await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 })
         }
