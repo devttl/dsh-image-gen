@@ -21,7 +21,7 @@ type SnapCandidate = Snap & { delta: number }
 function snapAxis(edges: number[], others: CanvasBounds[], axis: 'x' | 'y', zoom: number, held?: Snap): Snap | undefined {
   // Keep the held guide until the pointer has moved outside the larger release
   // radius. A fresh candidate only engages inside the smaller capture radius.
-  if (held && Math.abs(held.target - edges[held.edge]!) * zoom <= 9) return held
+  if (held && Math.abs(held.target - edges[held.edge]!) * zoom <= 5) return held
   let best: Snap | undefined, distance = 4 / zoom
   for (const other of others) {
     const lines = axis === 'x' ? [other.minX, other.center.x, other.maxX] : [other.minY, other.center.y, other.maxY]
@@ -116,7 +116,7 @@ export class CanvasEditor {
   constructor(element: HTMLCanvasElement, onError: (error: unknown) => void = console.warn, onPersistenceStatus: (error: unknown | null) => void = error => { if (error !== null) onError(error) }) {
     this.errorListener = onError
     this.persistenceStatusListener = onPersistenceStatus
-    this.canvas = new Canvas(element, { preserveObjectStacking: true, selection: true, fireRightClick: false, stopContextMenu: true, enableRetinaScaling: true })
+    this.canvas = new Canvas(element, { preserveObjectStacking: true, selection: true, fireRightClick: false, stopContextMenu: true, enableRetinaScaling: true, perPixelTargetFind: true, targetFindTolerance: 0 })
     FabricObject.ownDefaults.borderColor = '#2563eb'
     FabricObject.ownDefaults.cornerColor = '#ffffff'
     FabricObject.ownDefaults.cornerStrokeColor = '#2563eb'
@@ -300,14 +300,9 @@ export class CanvasEditor {
   getSelectedShapeIds(): string[] { return [...this.selectedIds] }
   getSelectedShapes(): CanvasShape[] { return this.selectedIds.map(id => this.getShape(id)).filter((shape): shape is CanvasShape => !!shape) }
   getShapeIdAtEvent(event: MouseEvent): string | undefined {
-    const point = this.canvas.getScenePoint(event)
-    const objects = [...this.canvas.getObjects()].reverse()
-    for (const object of objects) {
-      if (!object.visible || !object.evented || !object.containsPoint(point)) continue
-      const id = this.objectIds.get(object)
-      if (id) return id
-    }
-    return undefined
+    const target = this.canvas.findTarget(event)?.target
+    if (!target) return undefined
+    return this.objectIds.get(target)
   }
   reorderSelection(direction: 'front' | 'back' | 'forward' | 'backward'): void {
     const ids = new Set(this.getSelectedShapes().filter(s => !s.isLocked).map(s => s.id))
@@ -578,7 +573,7 @@ export class CanvasEditor {
       const crop = p.crop
       const left = crop?.topLeft.x ?? 0, top = crop?.topLeft.y ?? 0, right = crop?.bottomRight.x ?? 1, bottom = crop?.bottomRight.y ?? 1
       const w = image.width * (right - left), h = image.height * (bottom - top)
-      image.set({ ...options, strokeWidth: 0, cropX: image.width * left, cropY: image.height * top, width: w, height: h, scaleX: p.w / Math.max(1, w), scaleY: p.h / Math.max(1, h) })
+      image.set({ ...options, strokeWidth: 0, perPixelTargetFind: true, cropX: image.width * left, cropY: image.height * top, width: w, height: h, scaleX: p.w / Math.max(1, w), scaleY: p.h / Math.max(1, h) })
       return image
     }
     if (shape.type === 'draw' || shape.type === 'highlight') {
@@ -817,11 +812,18 @@ export class CanvasEditor {
     if (!this.disposed) this.canvas.requestRenderAll()
   }
   private snapMovingTarget(target: FabricObject, event?: { altKey?: boolean }): void {
-    if (event?.altKey) { this.clearSnapGuides(); return }
+    if (event?.altKey) {
+      this.snapGuides = []
+      this.activeSnap = {}
+      this.canvas.requestRenderAll()
+      return
+    }
     // Derive the raw position from the original mouse anchor each frame. This
     // keeps the snap correction out of the next frame's input coordinate and
     // prevents correction accumulation/jitter.
-    const pointer = event instanceof MouseEvent ? this.canvas.getScenePoint(event) : undefined
+    const pointer = event && typeof this.canvas.getScenePoint === 'function' && typeof event === 'object' && 'clientX' in event && 'clientY' in event
+      ? this.canvas.getScenePoint(event as MouseEvent)
+      : undefined
     const anchor = this.snapDragAnchor?.target === target ? this.snapDragAnchor : undefined
     if (pointer && anchor) {
       target.set({ left: anchor.left + pointer.x - anchor.pointer.x, top: anchor.top + pointer.y - anchor.pointer.y })

@@ -6,7 +6,12 @@ import { CanvasEditor } from '../src/client/tl/fabric-editor.js'
 vi.mock('fabric', async original => {
   const fabric = await original<typeof import('fabric')>()
   class Surface extends fabric.Observable {
+    constructor(_element?: HTMLCanvasElement, options: Record<string, unknown> = {}) {
+      super()
+      Object.assign(this, options)
+    }
     getZoom = () => 1
+    findTarget = vi.fn(() => undefined)
     requestRenderAll = vi.fn()
     discardActiveObject = vi.fn()
     setActiveObject = vi.fn()
@@ -27,14 +32,25 @@ async function setup() {
 }
 
 describe('canvas interactions', () => {
+  it('uses Fabric per-pixel hit testing for the canvas and right-click target lookup', async () => {
+    const editor = await setup()
+    expect((editor.canvas as any).perPixelTargetFind).toBe(true)
+    const target = (editor as any).objects.get('b') as Rect
+    ;(editor.canvas.findTarget as ReturnType<typeof vi.fn>).mockReturnValue({ target })
+    expect(editor.getShapeIdAtEvent({} as MouseEvent)).toBe('b')
+    expect(editor.canvas.findTarget).toHaveBeenCalledOnce()
+  })
+
   it('snaps from current pointer coordinates, holds without oscillation and releases without drift', async () => {
     const editor = await setup()
     const target = (editor as any).objects.get('a') as Rect
     expect(target).toBeInstanceOf(Rect)
+    ;(editor.canvas as any).getScenePoint = (event: { clientX: number; clientY: number }) => ({ x: event.clientX, y: event.clientY })
+    ;(editor as any).snapDragAnchor = { target, pointer: { x: 0, y: 20 }, left: 20, top: 20 }
     const move = (x: number, altKey = false) => {
       target.set({ left: x + 20 })
       // Fabric dispatches moving before its own setCoords call.
-      editor.canvas.fire('object:moving', { target, e: { altKey } } as any)
+      editor.canvas.fire('object:moving', { target, e: { altKey, clientX: x, clientY: 20 } } as any)
       target.setCoords()
       return target.getBoundingRect().left
     }
