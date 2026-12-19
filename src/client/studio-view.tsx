@@ -220,7 +220,8 @@ export const StudioView: FC<{
   openInfiniteCanvasRequest?: number | undefined
   onOpenInfiniteCanvasApplied?(): void
   onOpenInspiration?(): void
-}> = ({ locale, credentialEvents, workspace, initialPrompt, initialReference, initialCanvasSurface, showInfiniteCanvasHint, openInfiniteCanvasRequest, onOpenInfiniteCanvasApplied, onInitialPromptApplied, onInitialReferenceApplied, onOpenInspiration }) => {
+  onCanvasSurfaceChange?(surface: 'preview' | 'infinite'): void
+}> = ({ locale, credentialEvents, workspace, initialPrompt, initialReference, initialCanvasSurface, onCanvasSurfaceChange, showInfiniteCanvasHint, openInfiniteCanvasRequest, onOpenInfiniteCanvasApplied, onInitialPromptApplied, onInitialReferenceApplied, onOpenInspiration }) => {
   const [lang, setLang] = useState<'zh' | 'en'>(() => locale?.getSnapshot?.().active?.startsWith('en') ? 'en' : 'zh')
   const [config, setConfig] = useState<StudioConfigResponse | null>(null)
   const [configLoading, setConfigLoading] = useState(true)
@@ -271,7 +272,9 @@ export const StudioView: FC<{
   }), [])
   // The session outlives this component (#99): a generation keeps running when
   // the user switches views, and the results on screen come back on return.
-  const session = useMemo(() => studioSession(initialCanvasSurface ?? 'preview'), [initialCanvasSurface])
+  // The surface is an initial entry point; later changes are persisted by the
+  // parent and must not recreate the long-lived generation session.
+  const session = useMemo(() => studioSession(initialCanvasSurface ?? 'preview'), [])
   const sessionState = useSyncExternalStore(session.subscribe, session.getSnapshot)
   const restoredView = useMemo(() => session.view(), [session])
   const restoredForm = useMemo(() => session.form(), [session])
@@ -354,6 +357,7 @@ export const StudioView: FC<{
   // behaviour is untouched until the toggle is clicked; a caller may open the
   // infinite canvas directly (the right-sidebar studio variant does).
   const [canvasSurface, setCanvasSurface] = useState<'preview' | 'infinite'>(initialCanvasSurface ?? 'preview')
+  useEffect(() => { onCanvasSurfaceChange?.(canvasSurface) }, [canvasSurface, onCanvasSurfaceChange])
   const [showClearCanvasModal, setShowClearCanvasModal] = useState(false)
   useEffect(() => {
     if (!showClearCanvasModal) return

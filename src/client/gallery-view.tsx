@@ -77,12 +77,23 @@ export type SortKey = 'newest' | 'oldest'
 
 const LAST_CONVERSATION_TAB_KEY = 'dsh-ig-last-conversation-tab'
 const LAST_SIDEBAR_TAB_KEY = 'dsh-ig-last-sidebar-tab'
+const LAST_CONVERSATION_SURFACE_KEY = 'dsh-ig-last-conversation-surface'
+const LAST_SIDEBAR_SURFACE_KEY = 'dsh-ig-last-sidebar-surface'
 
 function readLastTab(key: string, fallback: TabKey): TabKey {
   try {
     const value = localStorage.getItem(key)
       ?? (key === LAST_CONVERSATION_TAB_KEY ? localStorage.getItem('dsh-ig-last-tab') : undefined)
     return value === 'gallery' || value === 'studio' || value === 'inspiration' || value === 'favorites' ? value : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function readLastSurface(key: string, fallback: 'preview' | 'infinite'): 'preview' | 'infinite' {
+  try {
+    const value = localStorage.getItem(key)
+    return value === 'preview' || value === 'infinite' ? value : fallback
   } catch {
     return fallback
   }
@@ -121,13 +132,18 @@ export interface GalleryViewTabProps {
 export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   const { locale, sessionId, useSessions, useWorkspaces, credentialEvents, inSidebar, defaultTab, initialCanvasSurface, useTabInfo, onOpenSettings, onOpenPluginDetail, tabScope = 'conversation' } = props
   const tabMemoryKey = tabScope === 'sidebar' ? LAST_SIDEBAR_TAB_KEY : LAST_CONVERSATION_TAB_KEY
+  const surfaceMemoryKey = tabScope === 'sidebar' ? LAST_SIDEBAR_SURFACE_KEY : LAST_CONVERSATION_SURFACE_KEY
   const [activeTab, setActiveTab] = useState<TabKey>(() => readLastTab(tabMemoryKey, defaultTab ?? 'gallery'))
+  const [studioCanvasSurface, setStudioCanvasSurface] = useState<'preview' | 'infinite'>(() => readLastSurface(surfaceMemoryKey, initialCanvasSurface ?? 'preview'))
   const [studioDraft, setStudioDraft] = useState<string | undefined>(undefined)
   const [studioReference, setStudioReference] = useState<File | undefined>(undefined)
   const [openInfiniteCanvasRequest, setOpenInfiniteCanvasRequest] = useState<number | undefined>(undefined)
   useEffect(() => {
     try { localStorage.setItem(tabMemoryKey, activeTab) } catch { /* best effort */ }
   }, [activeTab, tabMemoryKey])
+  useEffect(() => {
+    try { localStorage.setItem(surfaceMemoryKey, studioCanvasSurface) } catch { /* best effort */ }
+  }, [studioCanvasSurface, surfaceMemoryKey])
   const openInfiniteCanvasNonceRef = useRef(0)
   const [items, setItems] = useState<GalleryItem[]>([])
   const [renderLimit, setRenderLimit] = useState(GALLERY_RENDER_BATCH)
@@ -1539,7 +1555,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
         ) : activeTab === 'inspiration' ? (
           <InspirationView locale={locale} onUsePrompt={useInspirationPrompt} onUseReference={useInspirationReference} />
         ) : (
-          <StudioView locale={locale} credentialEvents={credentialEvents} workspace={activeWorkspace} initialPrompt={studioDraft} initialReference={studioReference} initialCanvasSurface={initialCanvasSurface} showInfiniteCanvasHint={!inSidebar} openInfiniteCanvasRequest={openInfiniteCanvasRequest} onOpenInfiniteCanvasApplied={clearOpenInfiniteCanvasRequest} onInitialPromptApplied={clearStudioDraft} onInitialReferenceApplied={clearStudioReference} onOpenInspiration={() => setActiveTab('inspiration')} />
+          <StudioView locale={locale} credentialEvents={credentialEvents} workspace={activeWorkspace} initialPrompt={studioDraft} initialReference={studioReference} initialCanvasSurface={studioCanvasSurface} onCanvasSurfaceChange={setStudioCanvasSurface} showInfiniteCanvasHint={!inSidebar} openInfiniteCanvasRequest={openInfiniteCanvasRequest} onOpenInfiniteCanvasApplied={clearOpenInfiniteCanvasRequest} onInitialPromptApplied={clearStudioDraft} onInitialReferenceApplied={clearStudioReference} onOpenInspiration={() => setActiveTab('inspiration')} />
         )}
       </div>
 
