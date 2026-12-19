@@ -53,13 +53,13 @@ export const CANVAS_CSS = String.raw`
 .dsh-ig-fabric-canvas .dsh-ig-fabric-popover-sep{height:1px;margin:4px 2px;background:var(--ig-line,#e2e8f0)}
 
 /* Multi-selection alignment toolbar */
-.dsh-ig-fabric-canvas .dsh-ig-fabric-align-bar{position:absolute;z-index:35;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:2px;height:40px;padding:0 7px;border:1px solid var(--ig-line,#e2e8f0);border-radius:12px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 10px rgba(15,23,42,.08);white-space:nowrap}
-.dsh-ig-fabric-canvas .dsh-ig-fabric-align-label{padding:0 5px 0 3px;color:var(--ig-fg-cap,#64748b);font-size:11px;font-weight:600;user-select:none}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-align-bar{position:absolute;z-index:35;top:50%;right:14px;left:auto;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;width:42px;height:auto;min-height:0;padding:7px 5px;border:1px solid var(--ig-line,#e2e8f0);border-radius:12px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 10px rgba(15,23,42,.08);white-space:nowrap}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-align-label{padding:2px 0 4px;color:var(--ig-fg-cap,#64748b);font-size:10px;font-weight:600;line-height:1;writing-mode:vertical-rl;user-select:none}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-align-bar button{display:inline-flex;align-items:center;justify-content:center;gap:4px;flex:none;width:30px;height:30px;padding:0;border:0;border-radius:7px;background:transparent;color:inherit;cursor:pointer;transition:background .12s,color .12s}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-align-bar button:hover{background:var(--ig-hover,#f1f5f9);color:#2563eb}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-align-bar button:active{background:#dbeafe;color:#1d4ed8}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-align-bar .dsh-ig-fabric-align-fit{width:auto;padding:0 7px;font-size:11px;font-weight:600}
-.dsh-ig-fabric-canvas .dsh-ig-fabric-align-divider{width:1px;height:20px;margin:0 4px;background:var(--ig-line,#e2e8f0);flex:none}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-align-divider{width:20px;height:1px;margin:4px 0;background:var(--ig-line,#e2e8f0);flex:none}
 
 /* Right style panel */
 .dsh-ig-fabric-canvas .dsh-ig-fabric-style-panel{position:absolute;z-index:25;top:14px;right:14px;display:flex;flex-direction:column;gap:10px;width:176px;padding:12px;border:1px solid var(--ig-line,#e2e8f0);border-radius:12px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 10px rgba(15,23,42,.08)}

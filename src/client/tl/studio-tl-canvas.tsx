@@ -392,7 +392,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         <div className="dsh-ig-fabric-align-divider"/>
         <button type="button" title={text('同宽（对齐参考层）', 'Match width')} aria-label={text('同宽', 'Match width')} onClick={() => editor.matchSelectionSize('width')}><StretchHorizontal size={16}/></button>
         <button type="button" title={text('同高（对齐参考层）', 'Match height')} aria-label={text('同高', 'Match height')} onClick={() => editor.matchSelectionSize('height')}><StretchVertical size={16}/></button>
-        <button type="button" className="dsh-ig-fabric-align-fit" title={text('自动对齐（以最大图层为参考）', 'Auto align to largest layer')} aria-label={text('自动对齐', 'Auto align')} onClick={() => editor.autoAlignSelection()}><Scaling size={16}/><span>{text('自动对齐', 'Auto align')}</span></button>
+        <button type="button" className="dsh-ig-fabric-align-fit" title={text('自动对齐（以最大图层为参考）', 'Auto align to largest layer')} aria-label={text('自动对齐', 'Auto align')} onClick={() => editor.autoAlignSelection()}><Scaling size={16}/></button>
       </div>
     )}
     <div className="dsh-ig-fabric-rail" role="toolbar" aria-label={text('画布工具', 'Canvas tools')}>

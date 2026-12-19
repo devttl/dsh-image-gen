@@ -17,10 +17,12 @@ type StoreEvent = { changes: { added: Record<string, ChangeRecord>; removed: Rec
 type Handler = (...args: any[]) => any
 type HistoryState = 'recording' | 'recordingPreserveRedoStack' | 'paused'
 type Snap = { target: number; edge: number; other: CanvasBounds }
+type SnapCandidate = Snap & { delta: number }
 function snapAxis(edges: number[], others: CanvasBounds[], axis: 'x' | 'y', zoom: number, held?: Snap): Snap | undefined {
-  // Keep the same edge and reference until release, even on tiny objects.
-  if (held && Math.abs(held.target - edges[held.edge]!) * zoom <= 5) return held
-  let best: Snap | undefined, distance = 3 / zoom
+  // Keep the held guide until the pointer has moved outside the larger release
+  // radius. A fresh candidate only engages inside the smaller capture radius.
+  if (held && Math.abs(held.target - edges[held.edge]!) * zoom <= 9) return held
+  let best: Snap | undefined, distance = 4 / zoom
   for (const other of others) {
     const lines = axis === 'x' ? [other.minX, other.center.x, other.maxX] : [other.minY, other.center.y, other.maxY]
     for (const target of lines) for (const [edge, value] of edges.entries()) {
@@ -105,6 +107,7 @@ export class CanvasEditor {
   private previewVersion = 0
   private snapGuides: Array<{ axis: 'x' | 'y'; position: number; start: number; end: number }> = []
   private activeSnap: { x?: Snap | undefined; y?: Snap | undefined } = {}
+  private snapDragAnchor: { target: FabricObject; pointer: Point; left: number; top: number } | null = null
   private clipboard: CanvasShape[] = []
   private alphaCache = new WeakMap<HTMLImageElement, NormalizedAlphaBounds | null>()
   private errorListener: (error: unknown) => void
@@ -704,6 +707,13 @@ export class CanvasEditor {
         this.panStart = { point: event.viewportPoint, transform: [...this.canvas.viewportTransform] }
         this.canvas.selection = false; this.canvas.skipTargetFind = true; return
       }
+      if (this.tool === 'select' && e.button === 0 && event.target) {
+        this.snapDragAnchor = { target: event.target, pointer: event.scenePoint, left: event.target.left, top: event.target.top }
+        this.activeSnap = {}
+      } else if (this.tool === 'select' && e.button === 0) {
+        this.snapDragAnchor = null
+        this.clearSnapGuides()
+      }
       if (this.tool === 'erase') { this.erasing = true; this.eraseAt(event.scenePoint); return }
       if (!['select', 'draw', 'highlight'].includes(this.tool)) {
         this.gestureStart = event.scenePoint
@@ -800,24 +810,30 @@ export class CanvasEditor {
     this.createShapes(copies); this.select(...copies.map(s => s.id))
   }
   private clearSnapGuides(): void {
-    if (!this.snapGuides.length && !this.activeSnap.x && !this.activeSnap.y) return
+    if (!this.snapGuides.length && !this.activeSnap.x && !this.activeSnap.y && !this.snapDragAnchor) return
     this.snapGuides = []
     this.activeSnap = {}
+    this.snapDragAnchor = null
     if (!this.disposed) this.canvas.requestRenderAll()
   }
   private snapMovingTarget(target: FabricObject, event?: { altKey?: boolean }): void {
     if (event?.altKey) { this.clearSnapGuides(); return }
-    // Fabric fires object:moving before it refreshes the cached corners.
-    target.setCoords()
+    // Derive the raw position from the original mouse anchor each frame. This
+    // keeps the snap correction out of the next frame's input coordinate and
+    // prevents correction accumulation/jitter.
+    const pointer = event instanceof MouseEvent ? this.canvas.getScenePoint(event) : undefined
+    const anchor = this.snapDragAnchor?.target === target ? this.snapDragAnchor : undefined
+    if (pointer && anchor) {
+      target.set({ left: anchor.left + pointer.x - anchor.pointer.x, top: anchor.top + pointer.y - anchor.pointer.y })
+      target.setCoords()
+    }
     const rect = target.getBoundingRect()
     if (!rect || !Number.isFinite(rect.left) || !Number.isFinite(rect.top)) return
-    const movingLeft = rect.left, movingTop = rect.top, movingRight = rect.left + rect.width, movingBottom = rect.top + rect.height
-    const movingCenterX = movingLeft + rect.width / 2, movingCenterY = movingTop + rect.height / 2
     const movingIds = new Set<string>()
     const movingObjects = target instanceof ActiveSelection ? target.getObjects() : [target]
     for (const object of movingObjects) { const id = this.objectIds.get(object); if (id) movingIds.add(id) }
-    const movingX = [movingLeft, movingCenterX, movingRight]
-    const movingY = [movingTop, movingCenterY, movingBottom]
+    const movingX = [rect.left, rect.left + rect.width / 2, rect.left + rect.width]
+    const movingY = [rect.top, rect.top + rect.height / 2, rect.top + rect.height]
     const others: CanvasBounds[] = []
     for (const [id, object] of this.objects) {
       if (!object.visible || movingIds.has(id)) continue
@@ -829,11 +845,13 @@ export class CanvasEditor {
     const bestY = snapAxis(movingY, others, 'y', zoom, this.activeSnap.y)
     this.activeSnap = { x: bestX, y: bestY }
     const dx = bestX ? bestX.target - movingX[bestX.edge]! : 0, dy = bestY ? bestY.target - movingY[bestY.edge]! : 0
+    // Compute the final position from the unsnapped drag origin every frame.
+    // Never add correction to Fabric's already corrected position.
     if (dx !== 0 || dy !== 0) {
       target.set({ left: target.left + dx, top: target.top + dy })
       target.setCoords()
     }
-    const snappedLeft = movingLeft + dx, snappedRight = movingRight + dx, snappedTop = movingTop + dy, snappedBottom = movingBottom + dy
+    const snappedLeft = movingX[0]! + dx, snappedRight = movingX[2]! + dx, snappedTop = movingY[0]! + dy, snappedBottom = movingY[2]! + dy
     const guides: Array<{ axis: 'x' | 'y'; position: number; start: number; end: number }> = []
     if (bestX) guides.push({ axis: 'x', position: bestX.target, start: Math.min(snappedTop, bestX.other.minY) - 16, end: Math.max(snappedBottom, bestX.other.maxY) + 16 })
     if (bestY) guides.push({ axis: 'y', position: bestY.target, start: Math.min(snappedLeft, bestY.other.minX) - 16, end: Math.max(snappedRight, bestY.other.maxX) + 16 })
