@@ -76,11 +76,10 @@ export type TabKey = 'gallery' | 'studio' | 'inspiration' | 'favorites'
 export type SortKey = 'newest' | 'oldest'
 
 const LAST_TAB_KEY = 'dsh-ig-last-tab'
-const LAST_SIDEBAR_TAB_KEY = 'dsh-ig-last-sidebar-tab'
 
-function readLastTab(key: string, fallback: TabKey): TabKey {
+function readLastTab(fallback: TabKey): TabKey {
   try {
-    const value = localStorage.getItem(key)
+    const value = localStorage.getItem(LAST_TAB_KEY) ?? localStorage.getItem('dsh-ig-last-sidebar-tab')
     return value === 'gallery' || value === 'studio' || value === 'inspiration' || value === 'favorites' ? value : fallback
   } catch {
     return fallback
@@ -117,14 +116,15 @@ export interface GalleryViewTabProps {
 
 export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   const { locale, sessionId, useSessions, useWorkspaces, credentialEvents, inSidebar, defaultTab, initialCanvasSurface, useTabInfo, onOpenSettings, onOpenPluginDetail } = props
-  const tabMemoryKey = inSidebar ? LAST_SIDEBAR_TAB_KEY : LAST_TAB_KEY
-  const [activeTab, setActiveTab] = useState<TabKey>(() => readLastTab(tabMemoryKey, defaultTab ?? 'gallery'))
+  // All image surfaces belong to the same DSH session. The conversation tab,
+  // left panel and right Image Studio therefore share one last-location key.
+  const [activeTab, setActiveTab] = useState<TabKey>(() => readLastTab(defaultTab ?? 'gallery'))
   const [studioDraft, setStudioDraft] = useState<string | undefined>(undefined)
   const [studioReference, setStudioReference] = useState<File | undefined>(undefined)
   const [openInfiniteCanvasRequest, setOpenInfiniteCanvasRequest] = useState<number | undefined>(undefined)
   useEffect(() => {
-    try { localStorage.setItem(tabMemoryKey, activeTab) } catch { /* best effort */ }
-  }, [activeTab, tabMemoryKey])
+    try { localStorage.setItem(LAST_TAB_KEY, activeTab) } catch { /* best effort */ }
+  }, [activeTab])
   const openInfiniteCanvasNonceRef = useRef(0)
   const [items, setItems] = useState<GalleryItem[]>([])
   const [renderLimit, setRenderLimit] = useState(GALLERY_RENDER_BATCH)
