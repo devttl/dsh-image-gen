@@ -502,7 +502,7 @@ export function apply(ctx: Context): void {
       id: view.id,
       order: view.order,
       label: () => locale?.getSnapshot?.()?.active?.startsWith('en') ? view.en : view.zh,
-      inject: (): GalleryViewTabProps => ({ locale, credentialEvents, onOpenSettings: openPluginSettings, onOpenPluginDetail: openPluginDetail, defaultTab: view.defaultTab, tabScope: 'conversation', showTabBar: false }),
+      inject: (): GalleryViewTabProps => ({ locale, credentialEvents, onOpenSettings: openPluginSettings, onOpenPluginDetail: openPluginDetail, defaultTab: view.defaultTab, tabScope: 'conversation', showTabBar: false, rememberTab: false }),
     }, GalleryViewTab))
   }
 

@@ -129,20 +129,23 @@ export interface GalleryViewTabProps {
   tabScope?: 'conversation' | 'sidebar'
   /** Hide the in-page tab bar when the host already renders conversation tabs. */
   showTabBar?: boolean
+  /** Host-owned tabs have a fixed default and should not share the page tab. */
+  rememberTab?: boolean
 }
 
 export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
-  const { locale, sessionId, useSessions, useWorkspaces, credentialEvents, inSidebar, defaultTab, initialCanvasSurface, useTabInfo, onOpenSettings, onOpenPluginDetail, tabScope = 'conversation', showTabBar = true } = props
+  const { locale, sessionId, useSessions, useWorkspaces, credentialEvents, inSidebar, defaultTab, initialCanvasSurface, useTabInfo, onOpenSettings, onOpenPluginDetail, tabScope = 'conversation', showTabBar = true, rememberTab = true } = props
   const tabMemoryKey = tabScope === 'sidebar' ? LAST_SIDEBAR_TAB_KEY : LAST_CONVERSATION_TAB_KEY
   const surfaceMemoryKey = tabScope === 'sidebar' ? LAST_SIDEBAR_SURFACE_KEY : LAST_CONVERSATION_SURFACE_KEY
-  const [activeTab, setActiveTab] = useState<TabKey>(() => readLastTab(tabMemoryKey, defaultTab ?? 'gallery'))
+  const [activeTab, setActiveTab] = useState<TabKey>(() => rememberTab ? readLastTab(tabMemoryKey, defaultTab ?? 'gallery') : (defaultTab ?? 'gallery'))
   const [studioCanvasSurface, setStudioCanvasSurface] = useState<'preview' | 'infinite'>(() => readLastSurface(surfaceMemoryKey, initialCanvasSurface ?? 'preview'))
   const [studioDraft, setStudioDraft] = useState<string | undefined>(undefined)
   const [studioReference, setStudioReference] = useState<File | undefined>(undefined)
   const [openInfiniteCanvasRequest, setOpenInfiniteCanvasRequest] = useState<number | undefined>(undefined)
   useEffect(() => {
+    if (!rememberTab) return
     try { localStorage.setItem(tabMemoryKey, activeTab) } catch { /* best effort */ }
-  }, [activeTab, tabMemoryKey])
+  }, [activeTab, tabMemoryKey, rememberTab])
   useEffect(() => {
     try { localStorage.setItem(surfaceMemoryKey, studioCanvasSurface) } catch { /* best effort */ }
   }, [studioCanvasSurface, surfaceMemoryKey])
