@@ -232,6 +232,16 @@ export class CanvasEditor {
     this.pageId = id; this.document.currentPageId = id; this.selectedIds = []; this.document.selectedShapeIds = []
     this.reflectAll(); this.persist(); this.emit(false)
   }
+  renamePage(id: string, name: string): void {
+    const page = this.document.pages.find(candidate => candidate.id === id)
+    if (!page) return
+    const nextName = name.trim()
+    if (!nextName || page.name === nextName) return
+    this.remember()
+    page.name = nextName
+    this.persist()
+    this.emit(true)
+  }
   getPageShapeIds(id: string): Set<string> { return new Set(this.document.shapes.filter(shape => shape.parentId === id).map(shape => shape.id)) }
   getCurrentPageShapes(): CanvasShape[] { return this.document.shapes.filter(shape => shape.parentId === this.pageId) }
   getShape(id: string): CanvasShape | undefined { return this.document.shapes.find(shape => shape.id === id) }

@@ -278,6 +278,13 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
     : syncStatus.phase === 'ready' ? `选区已就绪 · ${syncStatus.count} 个元素` : syncStatus.phase === 'preparing' ? `正在准备选区 · ${syncStatus.count} 个元素…` : '选区同步失败'
   const setTool = (tool: string) => { editor?.setCurrentTool(tool); setShapeMenuOpen(false) }
   const text = (zh: string, en: string) => lang === 'en' ? en : zh
+  const renameCurrentPage = (): void => {
+    if (!editor || !currentPage) return
+    const nextName = window.prompt(text('页面名称', 'Page name'), currentPage.name)
+    if (nextName !== null) editor.renamePage(currentPage.id, nextName)
+    setPageMenuOpen(false)
+    setMainMenuOpen(false)
+  }
   const applyStyle = (style: string, value: unknown): void => { editor?.applyStyle(style, value) }
   const handleImageFiles = async (files: File[]): Promise<void> => {
     const current = editorRef.current ?? editor
@@ -317,6 +324,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         <button type="button" className="dsh-ig-fabric-icon-btn" title={text('画布菜单', 'Canvas menu')} aria-label={text('画布菜单', 'Canvas menu')} aria-expanded={mainMenuOpen} onClick={() => { setMainMenuOpen(value => !value); setPageMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}><Menu size={18}/></button>
         {mainMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-page-menu">
           <button type="button" onClick={() => { editor.addPage(); setMainMenuOpen(false) }}><Plus size={14}/>{text('新建页面', 'New page')}</button>
+          <button type="button" onClick={renameCurrentPage}><Pencil size={14}/>{text('重命名当前页面', 'Rename current page')}</button>
           <button type="button" disabled={editor.getPages().length < 2} onClick={() => { editor.deletePage(editor.getCurrentPageId()); setMainMenuOpen(false) }}><Trash2 size={14}/>{text('删除当前页面', 'Delete current page')}</button>
           <div className="dsh-ig-fabric-popover-sep"/>
           <button type="button" onClick={() => { editor.zoomToFit(); setMainMenuOpen(false) }}><Maximize size={14}/>{text('适合内容', 'Fit content')}</button>
@@ -332,6 +340,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         {pageMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-page-menu">
           {editor.getPages().map((page, index) => <button key={page.id} type="button" className={page.id === editor.getCurrentPageId() ? 'is-active' : ''} onClick={() => { editor.setCurrentPage(page.id); setPageMenuOpen(false) }}>{page.name || `${text('页面', 'Page')} ${index + 1}`}</button>)}
           <div className="dsh-ig-fabric-popover-sep"/>
+          <button type="button" onClick={renameCurrentPage}><Pencil size={14}/>{text('重命名当前页面', 'Rename current page')}</button>
           <button type="button" onClick={() => { editor.addPage(); setPageMenuOpen(false) }}><Plus size={14}/>{text('新建页面', 'New page')}</button>
           <button type="button" disabled={editor.getPages().length < 2} onClick={() => { editor.deletePage(editor.getCurrentPageId()); setPageMenuOpen(false) }}><Trash2 size={14}/>{text('删除当前页面', 'Delete current page')}</button>
         </div>}
