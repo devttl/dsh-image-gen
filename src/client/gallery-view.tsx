@@ -26,6 +26,8 @@ import {
   Upload,
   HardDrive,
   Frame,
+  FolderOpen,
+  ChevronDown,
 } from 'lucide-react'
 import {
   getGalleryItems,
@@ -61,6 +63,7 @@ import { formatCardMeta, formatRelativeTime, getItemRatio } from './gallery-form
 import { GalleryCard, type GalleryCardActions } from './gallery-card.js'
 import { GalleryGifBar, GalleryGifDownload, GalleryGifStage, useGalleryGifPreview } from './gif-gallery.js'
 import { fetchLatestVersion, IMAGE_GENERATION_VERSION, makeVersionState, type VersionCheckState } from './version-check.js'
+import { groupGalleryItems } from './project-groups.js'
 
 const GALLERY_RENDER_BATCH = 120
 /** Host-provided locale service; `active` may be missing before the locale loads. */
@@ -116,6 +119,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   const [selectedProvider, setSelectedProvider] = useState<string>('all')
   const [selectedRatio, setSelectedRatio] = useState<string>('all')
   const [sortBy, setSortBy] = useState<SortKey>('newest')
+  const [collapsedProjectKeys, setCollapsedProjectKeys] = useState<Set<string>>(() => new Set())
   const [onlyCurrentWorkspace, setOnlyCurrentWorkspace] = useState<boolean>(() => {
     try {
       const stored = localStorage.getItem('dsh-ig-only-current-workspace')
@@ -472,6 +476,11 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
         return b.createdAt - a.createdAt
       })
   }, [items, activeTab, selectedProvider, selectedRatio, deferredSearch, sortBy, onlyCurrentWorkspace, activeWorkspace])
+
+  const projectGroups = useMemo(() => groupGalleryItems(filteredItems.slice(0, renderLimit), {
+    hints: serverWorkspaces,
+    unassignedLabel: lang === 'en' ? 'Unassigned' : '未分组',
+  }), [filteredItems, renderLimit, serverWorkspaces, lang])
 
   // Render the grid in batches so a very large library does not mount every
   // card on first paint; select-all still works on the full filtered list.
@@ -1465,19 +1474,44 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
               <div className="dsh-ig-gallery-empty-desc">{t('noMatchDesc')}</div>
             </div>
           ) : (
-            <div className="dsh-ig-gallery-grid">
-              {filteredItems.slice(0, renderLimit).map((item, idx) => (
-                <GalleryCard
-                  lang={lang}
-                  key={item.id}
-                  item={item}
-                  index={idx}
-                  isManageMode={isManageMode}
-                  isSelected={selectedIds.has(item.id)}
-                  t={t}
-                  actions={cardActions}
-                />
-              ))}
+            <div className="dsh-ig-gallery-projects">
+              {projectGroups.map(group => {
+                const collapsed = collapsedProjectKeys.has(group.key)
+                return (
+                  <section key={group.key} className="dsh-ig-gallery-project">
+                    <button
+                      type="button"
+                      className="dsh-ig-gallery-project-heading"
+                      onClick={() => setCollapsedProjectKeys(previous => {
+                        const next = new Set(previous)
+                        if (next.has(group.key)) next.delete(group.key)
+                        else next.add(group.key)
+                        return next
+                      })}
+                      aria-expanded={!collapsed}
+                    >
+                      <span className="dsh-ig-gallery-project-title"><FolderOpen size={15} /><strong>{group.label}</strong><span>{group.items.length}</span></span>
+                      <ChevronDown size={15} className={collapsed ? 'is-collapsed' : ''} />
+                    </button>
+                    {!collapsed && (
+                      <div className="dsh-ig-gallery-grid">
+                        {group.items.map(item => (
+                          <GalleryCard
+                            lang={lang}
+                            key={item.id}
+                            item={item}
+                            index={filteredItems.findIndex(candidate => candidate.id === item.id)}
+                            isManageMode={isManageMode}
+                            isSelected={selectedIds.has(item.id)}
+                            t={t}
+                            actions={cardActions}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )
+              })}
               {filteredItems.length > renderLimit && (
                 <div ref={gallerySentinelRef} className="dsh-ig-gallery-sentinel" aria-hidden="true" />
               )}

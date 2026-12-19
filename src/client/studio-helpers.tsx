@@ -5,6 +5,7 @@ import { localizeChannelLabel, PROVIDER_ENGLISH_NAMES, thumbUrlFor, type StudioP
 import { startGalleryImageDrag } from './tl/gallery-image-transfer.js'
 import { GalleryCanvasButton } from './tl/gallery-canvas-button.js'
 import { fetchAttachmentBlob } from './image-cache.js'
+import { createVisibleImageThumbnail } from './browser-image-utils.js'
 import { formatRelativeTime } from './browser-image-utils.js'
 import { PROVIDER_DEFAULT_QUALITY } from '../openai-output.js'
 import { ratioLabel } from '../ratio-labels.js'
@@ -18,7 +19,7 @@ export const BatchCanvasItem: FC<{
   isChecked: boolean
   onSelect(): void
 }> = ({ item, index, badge, isActive, isChecked, onSelect }) => {
-  const image = useAttachmentImage(item.attachment, true)
+  const image = useAttachmentImage(item.attachment, true, item.attachment.mediaType === 'image/png')
   return (
     <div
       className={`dsh-ig-canvas-item ${isActive ? 'is-active' : ''} ${isChecked ? 'is-checked' : ''}`}
@@ -108,11 +109,11 @@ export const RecentItem = memo(function RecentItem({ item, active, mode, lang, a
 }) {
   const [setRef, inView] = useInView<HTMLButtonElement>()
   const [hovered, setHovered] = useState(false)
-  const [thumbFailed, setThumbFailed] = useState(false)
+  const [thumbFailed, setThumbFailed] = useState(item.attachment.mediaType === 'image/png')
   const [thumbAttempt, setThumbAttempt] = useState(0)
   // The tile renders the host 320 px variant; the original is fetched only
   // while the pointer is over it, for drag-out and canvas handoff.
-  const image = useAttachmentImage(item.attachment, inView && (hovered || active || thumbFailed))
+  const image = useAttachmentImage(item.attachment, inView && (hovered || active || thumbFailed), item.attachment.mediaType === 'image/png')
   const thumbSource = thumbUrlFor(item.attachment) + (thumbAttempt === 0 ? '' : '&retry=1')
   const thumbUrl = thumbFailed ? image.url : thumbSource
   return (
@@ -193,7 +194,7 @@ export function useInView<T extends HTMLElement>(): [(node: T | null) => void, b
   return [refCallback, inView]
 }
 
-export function useAttachmentImage(attachment: ImageAttachmentRef | undefined, shouldLoad: boolean = true): { url: string | null; blob: Blob | null; loading: boolean } {
+export function useAttachmentImage(attachment: ImageAttachmentRef | undefined, shouldLoad: boolean = true, cropTransparent = false): { url: string | null; blob: Blob | null; loading: boolean } {
   const [value, setValue] = useState<{ url: string | null; blob: Blob | null; loading: boolean }>({ url: null, blob: null, loading: false })
   useEffect(() => {
     if (attachment === undefined || !shouldLoad) { setValue({ url: null, blob: null, loading: false }); return }
@@ -201,9 +202,11 @@ export function useAttachmentImage(attachment: ImageAttachmentRef | undefined, s
     let objectUrl: string | null = null
     setValue({ url: null, blob: null, loading: true })
     fetchAttachmentBlob(attachment)
-      .then(blob => {
+      .then(async blob => {
         if (cancelled) return
-        objectUrl = URL.createObjectURL(blob)
+        const previewBlob = cropTransparent && blob.type === 'image/png' ? await createVisibleImageThumbnail(blob, 320) : blob
+        if (cancelled) return
+        objectUrl = URL.createObjectURL(previewBlob)
         setValue({ url: objectUrl, blob, loading: false })
       })
       .catch(() => { if (!cancelled) setValue({ url: null, blob: null, loading: false }) })
@@ -211,7 +214,7 @@ export function useAttachmentImage(attachment: ImageAttachmentRef | undefined, s
       cancelled = true
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl)
     }
-  }, [attachment?.attachmentId, shouldLoad])
+  }, [attachment?.attachmentId, shouldLoad, cropTransparent])
   return value
 }
 

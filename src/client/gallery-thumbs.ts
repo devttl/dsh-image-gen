@@ -8,8 +8,8 @@ const THUMB_DB_VERSION = 1
 const THUMB_STORE = 'thumbs'
 
 /** Cache key for one attachment thumbnail. */
-export function galleryThumbKey(attachmentId: string, width = GALLERY_THUMB_WIDTH): string {
-  return `${attachmentId}@${width}`
+export function galleryThumbKey(attachmentId: string, width = GALLERY_THUMB_WIDTH, variant = 'default'): string {
+  return `${attachmentId}@${width}:${variant}`
 }
 
 let thumbDbPromise: Promise<IDBDatabase> | null = null
@@ -96,7 +96,10 @@ export async function deleteGalleryThumbs(ids: string[]): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(THUMB_STORE, 'readwrite')
       const store = tx.objectStore(THUMB_STORE)
-      for (const id of ids) store.delete(galleryThumbKey(id))
+      for (const id of ids) {
+        store.delete(galleryThumbKey(id))
+        store.delete(galleryThumbKey(id, GALLERY_THUMB_WIDTH, 'content'))
+      }
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
     })

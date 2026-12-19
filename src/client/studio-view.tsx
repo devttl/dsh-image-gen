@@ -13,6 +13,7 @@ import {
   Expand,
   FileText,
   Frame,
+  FolderOpen,
   Heart,
   ImagePlus,
   Info,
@@ -66,6 +67,7 @@ import {
 } from './studio-helpers.js'
 import { evictAttachmentCache, fetchAttachmentBlob } from './image-cache.js'
 import { workbenchGifOutput, PROVIDER_DEFAULT_QUALITY } from '../openai-output.js'
+import { groupGalleryItems } from './project-groups.js'
 
 
 const PAGE_SIZE = 12
@@ -257,6 +259,7 @@ export const StudioView: FC<{
     writeBooleanPreference(RECENT_RAIL_COLLAPSED_KEY, collapsed)
   }
   const [visibleLimit, setVisibleLimit] = useState(30)
+  const [collapsedRecentProjectKeys, setCollapsedRecentProjectKeys] = useState<Set<string>>(() => new Set())
   const [favoriteLimit, setFavoriteLimit] = useState(60)
   // Stable dispatchers keep memoized rail tiles from re-rendering on every
   // parent update (prompt typing, selection, tab switches).
@@ -802,6 +805,10 @@ export const StudioView: FC<{
     updateCanvasToolbarCompact(true)
   }, [updateCanvasToolbarCompact, selected, canvasSurface, generateCollapsed, sidebarCollapsed, lang, fit, zoom, configuredCount, apiConfiguredCount, subscriptionSignedInCount])
   const displayItems = useMemo(() => items.slice(0, visibleLimit), [items, visibleLimit])
+  const recentProjectGroups = useMemo(() => groupGalleryItems(displayItems, {
+    hints: workspace === null || workspace === undefined ? [] : [workspace],
+    unassignedLabel: lang === 'en' ? 'Unassigned' : '未分组',
+  }), [displayItems, workspace, lang])
   const comparisonProfiles = useMemo(
     () => (config?.providers ?? []).filter(item => item.configured && (mode === 'generate' || item.supportsEditing)),
     [config, mode],
@@ -1725,7 +1732,30 @@ export const StudioView: FC<{
             </div>
             {railTab === 'recent' ? (
               <div className="dsh-ig-recent-scroll">
-                {items.length === 0 ? <div className="dsh-ig-recent-empty"><ImagePlus size={22} /><span>{t('empty')}</span></div> : displayItems.map(item => <RecentItem key={item.id} item={item} active={selected?.id === item.id} mode="select" lang={lang} actions={railActions} />)}
+                {items.length === 0 ? <div className="dsh-ig-recent-empty"><ImagePlus size={22} /><span>{t('empty')}</span></div> : recentProjectGroups.map(group => {
+                  const collapsed = collapsedRecentProjectKeys.has(group.key)
+                  return (
+                    <section key={group.key} className="dsh-ig-recent-project">
+                      <button
+                        type="button"
+                        className="dsh-ig-recent-project-heading"
+                        onClick={() => setCollapsedRecentProjectKeys(previous => {
+                          const next = new Set(previous)
+                          if (next.has(group.key)) next.delete(group.key)
+                          else next.add(group.key)
+                          return next
+                        })}
+                        aria-expanded={!collapsed}
+                      >
+                        <span><FolderOpen size={13} /><strong>{group.label}</strong><em>{group.items.length}</em></span>
+                        <ChevronDown size={13} className={collapsed ? 'is-collapsed' : ''} />
+                      </button>
+                      {!collapsed && <div className="dsh-ig-recent-project-grid">
+                        {group.items.map(item => <RecentItem key={item.id} item={item} active={selected?.id === item.id} mode="select" lang={lang} actions={railActions} />)}
+                      </div>}
+                    </section>
+                  )
+                })}
                 {items.length > visibleLimit && (
                   <button type="button" className="dsh-ig-load-more" onClick={() => setVisibleLimit(l => l + 30)}>
                     {t('loadMore', { n: String(items.length - visibleLimit) })}

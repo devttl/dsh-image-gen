@@ -239,3 +239,76 @@ export async function createImageThumbnail(source: Blob, width: number): Promise
     return source
   }
 }
+
+/**
+ * Build a thumbnail around the visible pixels of a transparent PNG. The alpha
+ * bounds are scanned on a small working copy, then applied to the full bitmap
+ * so the output keeps the original detail while dropping empty margins.
+ */
+export async function createVisibleImageThumbnail(source: Blob, width: number): Promise<Blob> {
+  if (source.type !== 'image/png' || typeof createImageBitmap !== 'function') return createImageThumbnail(source, width)
+  try {
+    const bitmap = await createImageBitmap(source)
+    try {
+      const scanScale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height))
+      const scanWidth = Math.max(1, Math.round(bitmap.width * scanScale))
+      const scanHeight = Math.max(1, Math.round(bitmap.height * scanScale))
+      const scanBitmap = scanScale === 1
+        ? bitmap
+        : await createImageBitmap(source, { resizeWidth: scanWidth, resizeHeight: scanHeight, resizeQuality: 'high' })
+      try {
+        const scanCanvas = typeof OffscreenCanvas === 'function'
+          ? new OffscreenCanvas(scanWidth, scanHeight)
+          : Object.assign(document.createElement('canvas'), { width: scanWidth, height: scanHeight })
+        const scanContext = scanCanvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
+        if (!scanContext) return createImageThumbnail(source, width)
+        scanContext.clearRect(0, 0, scanWidth, scanHeight)
+        scanContext.drawImage(scanBitmap, 0, 0, scanWidth, scanHeight)
+        const pixels = scanContext.getImageData(0, 0, scanWidth, scanHeight).data
+        let minX = scanWidth
+        let minY = scanHeight
+        let maxX = -1
+        let maxY = -1
+        for (let y = 0; y < scanHeight; y++) {
+          for (let x = 0; x < scanWidth; x++) {
+            if (pixels[(y * scanWidth + x) * 4 + 3]! < 8) continue
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+          }
+        }
+        if (maxX < minX || maxY < minY) return createImageThumbnail(source, width)
+
+        const padding = Math.max(2, Math.round(Math.max(maxX - minX + 1, maxY - minY + 1) * 0.04))
+        const cropX = Math.max(0, Math.floor(minX / scanScale) - padding)
+        const cropY = Math.max(0, Math.floor(minY / scanScale) - padding)
+        const cropRight = Math.min(bitmap.width, Math.ceil((maxX + 1) / scanScale) + padding)
+        const cropBottom = Math.min(bitmap.height, Math.ceil((maxY + 1) / scanScale) + padding)
+        const cropWidth = Math.max(1, cropRight - cropX)
+        const cropHeight = Math.max(1, cropBottom - cropY)
+        const outputWidth = Math.max(1, Math.round(width))
+        const outputHeight = Math.max(1, Math.round(outputWidth * cropHeight / cropWidth))
+        const canvas: HTMLCanvasElement | OffscreenCanvas = typeof OffscreenCanvas === 'function'
+          ? new OffscreenCanvas(outputWidth, outputHeight)
+          : Object.assign(document.createElement('canvas'), { width: outputWidth, height: outputHeight })
+        const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
+        if (!context) return createImageThumbnail(source, width)
+        context.clearRect(0, 0, outputWidth, outputHeight)
+        context.drawImage(bitmap, cropX, cropY, cropWidth, cropHeight, 0, 0, outputWidth, outputHeight)
+        if (typeof OffscreenCanvas === 'function' && canvas instanceof OffscreenCanvas) {
+          return await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 })
+        }
+        return await new Promise<Blob>((resolve, reject) => {
+          ;(canvas as HTMLCanvasElement).toBlob(blob => (blob ? resolve(blob) : reject(new Error('thumbnail encode failed'))), 'image/webp', 0.86)
+        })
+      } finally {
+        if (scanBitmap !== bitmap) scanBitmap.close?.()
+      }
+    } finally {
+      bitmap.close?.()
+    }
+  } catch {
+    return createImageThumbnail(source, width)
+  }
+}

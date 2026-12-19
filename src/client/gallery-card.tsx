@@ -11,7 +11,7 @@ import {
 import { useInView } from './studio-helpers.js'
 import { thumbUrlFor } from '../shared.js'
 import { fetchAttachmentBlob } from './image-cache.js'
-import { copyImageBlob, createImageThumbnail, downloadBlobUrl } from './browser-image-utils.js'
+import { copyImageBlob, createVisibleImageThumbnail, downloadBlobUrl } from './browser-image-utils.js'
 import { startGalleryImageDrag } from './tl/gallery-image-transfer.js'
 import { GalleryCanvasButton } from './tl/gallery-canvas-button.js'
 import type { DictKey } from './gallery-i18n.js'
@@ -52,7 +52,7 @@ export const GalleryCard = memo(function GalleryCard({
   const [blob, setBlob] = useState<Blob>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
-  const [thumbFailed, setThumbFailed] = useState(false)
+  const [thumbFailed, setThumbFailed] = useState(item.attachment.mediaType === 'image/png')
   const [thumbAttempt, setThumbAttempt] = useState(0)
   const [hovered, setHovered] = useState(false)
 
@@ -87,7 +87,7 @@ export const GalleryCard = memo(function GalleryCard({
     setUrl(undefined)
     setError(undefined)
     setLoading(true)
-    const thumbnailKey = galleryThumbKey(item.attachment.attachmentId)
+    const thumbnailKey = galleryThumbKey(item.attachment.attachmentId, undefined, 'content')
     void (async () => {
       try {
         const cached = await getGalleryThumb(thumbnailKey)
@@ -100,7 +100,7 @@ export const GalleryCard = memo(function GalleryCard({
         }
         const original = await fetchAttachmentBlob(item.attachment)
         if (!active) return
-        const thumbnail = await createImageThumbnail(original, GALLERY_THUMB_WIDTH)
+        const thumbnail = await createVisibleImageThumbnail(original, GALLERY_THUMB_WIDTH)
         if (!active) return
         if (thumbnail !== original) void putGalleryThumb(thumbnailKey, thumbnail)
         objectUrl = URL.createObjectURL(thumbnail)
