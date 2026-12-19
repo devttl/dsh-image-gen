@@ -127,10 +127,12 @@ export interface GalleryViewTabProps {
   onOpenPluginDetail?: () => void
   /** Position scope for tab memory: conversation surfaces share, left sidebar is separate. */
   tabScope?: 'conversation' | 'sidebar'
+  /** Hide the in-page tab bar when the host already renders conversation tabs. */
+  showTabBar?: boolean
 }
 
 export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
-  const { locale, sessionId, useSessions, useWorkspaces, credentialEvents, inSidebar, defaultTab, initialCanvasSurface, useTabInfo, onOpenSettings, onOpenPluginDetail, tabScope = 'conversation' } = props
+  const { locale, sessionId, useSessions, useWorkspaces, credentialEvents, inSidebar, defaultTab, initialCanvasSurface, useTabInfo, onOpenSettings, onOpenPluginDetail, tabScope = 'conversation', showTabBar = true } = props
   const tabMemoryKey = tabScope === 'sidebar' ? LAST_SIDEBAR_TAB_KEY : LAST_CONVERSATION_TAB_KEY
   const surfaceMemoryKey = tabScope === 'sidebar' ? LAST_SIDEBAR_SURFACE_KEY : LAST_CONVERSATION_SURFACE_KEY
   const [activeTab, setActiveTab] = useState<TabKey>(() => readLastTab(tabMemoryKey, defaultTab ?? 'gallery'))
@@ -1288,7 +1290,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   return (
     <div className={`dsh-ig-gallery-page${inSidebar ? ' dsh-ig-page-in-sidebar' : ''}`} data-conversation-composer-overlay="">
       {/* 1. Top Navigation Tabs */}
-      <header className="dsh-ig-studio-tabs-bar">
+      {showTabBar && <header className="dsh-ig-studio-tabs-bar">
         <button
           type="button"
           className={`dsh-ig-studio-tab-btn ${activeTab === 'gallery' ? 'is-active' : ''}`}
@@ -1345,7 +1347,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
           <span>{locale?.getSnapshot?.()?.active?.startsWith('en') ? 'Plugin details' : '插件详情'}</span>
           {versionState.status === 'ready' && versionState.updateAvailable ? <span className="dsh-ig-update-dot" aria-label={locale?.getSnapshot?.()?.active?.startsWith('en') ? 'Update available' : '有新版本'} /> : null}
         </button>
-      </header>
+      </header>}
 
       {/* 2. Secondary Filter & Search Toolbar (Displayed on Gallery & Favorites) */}
       {(activeTab === 'gallery' || activeTab === 'favorites') && (

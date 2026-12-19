@@ -487,17 +487,24 @@ export function apply(ctx: Context): void {
     inject: (): ImageCardFace => ({ locale, promoted: promotion.enabled }),
   }, GeneratedImageCard))
 
-  // 3. Native conversation view tab (DSH official slot: 'conversation.view')
-  ;(ctx.slots.inject as SlotInject)('conversation.view', () => register({
-    name: 'conversation.view',
-    id: 'gallery',
-    order: 20,
-    label: () => {
-      const active = locale?.getSnapshot?.()?.active
-      return active?.startsWith('en') ? 'Gallery' : '画廊'
-    },
-      inject: () => ({ locale, credentialEvents, onOpenSettings: openPluginSettings, onOpenPluginDetail: openPluginDetail, tabScope: 'conversation' }),
-  }, GalleryViewTab))
+  // 3. Native conversation view tabs (DSH official slot: 'conversation.view').
+  // Each image surface is a first-class chat tab; the view's own tab bar is
+  // hidden here because the host now renders these four entries at the top.
+  const conversationViews: Array<{ id: string; zh: string; en: string; defaultTab: Exclude<GalleryViewTabProps['defaultTab'], undefined>; order: number }> = [
+    { id: 'gallery', zh: '图库', en: 'Gallery', defaultTab: 'gallery', order: 20 },
+    { id: 'studio', zh: '工作台', en: 'Studio', defaultTab: 'studio', order: 21 },
+    { id: 'inspiration', zh: '灵感', en: 'Inspiration', defaultTab: 'inspiration', order: 22 },
+    { id: 'favorites', zh: '收藏', en: 'Favorites', defaultTab: 'favorites', order: 23 },
+  ]
+  for (const view of conversationViews) {
+    ;(ctx.slots.inject as SlotInject)('conversation.view', () => register({
+      name: 'conversation.view',
+      id: view.id,
+      order: view.order,
+      label: () => locale?.getSnapshot?.()?.active?.startsWith('en') ? view.en : view.zh,
+      inject: (): GalleryViewTabProps => ({ locale, credentialEvents, onOpenSettings: openPluginSettings, onOpenPluginDetail: openPluginDetail, defaultTab: view.defaultTab, tabScope: 'conversation', showTabBar: false }),
+    }, GalleryViewTab))
+  }
 
   // 4. Global left-sidebar panel (DSH `main` + `sidebar.panellist`). Both
   // injections are deferred seats: hosts without the global sidebar never call
