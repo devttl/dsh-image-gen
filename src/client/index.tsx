@@ -496,7 +496,7 @@ export function apply(ctx: Context): void {
       const active = locale?.getSnapshot?.()?.active
       return active?.startsWith('en') ? 'Gallery' : '画廊'
     },
-      inject: () => ({ locale, credentialEvents, onOpenSettings: openPluginSettings, onOpenPluginDetail: openPluginDetail }),
+      inject: () => ({ locale, credentialEvents, onOpenSettings: openPluginSettings, onOpenPluginDetail: openPluginDetail, tabScope: 'conversation' }),
   }, GalleryViewTab))
 
   // 4. Global left-sidebar panel (DSH `main` + `sidebar.panellist`). Both
@@ -512,6 +512,7 @@ export function apply(ctx: Context): void {
       onOpenPluginDetail: openPluginDetail,
       inSidebar: false,
       defaultTab: 'gallery',
+      tabScope: 'sidebar',
     }),
   }, GalleryViewTab))
   ;(ctx.slots.inject as SlotInject)('sidebar.panellist', () => register({
@@ -563,6 +564,7 @@ export function apply(ctx: Context): void {
           inSidebar: true,
           defaultTab: 'studio',
           initialCanvasSurface: 'infinite',
+          tabScope: 'conversation',
         }),
       }, GalleryViewTab))
     },
