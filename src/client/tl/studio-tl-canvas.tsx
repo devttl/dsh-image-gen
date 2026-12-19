@@ -1,5 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FC } from 'react'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Eraser, Frame, Hand, Hexagon, ImagePlus, Maximize, Menu, Minus, MoreHorizontal, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Scaling, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2 } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Eraser, Frame, Hand, Hexagon, ImagePlus, Maximize, Menu, Minus, MoreHorizontal, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Scaling, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2, X } from 'lucide-react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { blobToDataUrl } from '../browser-image-utils.js'
 import { readBooleanPreference, writeBooleanPreference } from '../ui-preferences.js'
@@ -179,6 +179,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
   const [landingError, setLandingError] = useState(false), [initializing, setInitializing] = useState(true), [canvasError, setCanvasError] = useState(''), [persistenceError, setPersistenceError] = useState(''), [warnings, setWarnings] = useState<string[]>([])
   const [eraseSessionActive, setEraseSessionActive] = useState(false)
   const [mainMenuOpen, setMainMenuOpen] = useState(false), [pageMenuOpen, setPageMenuOpen] = useState(false)
+  const [renamingPageId, setRenamingPageId] = useState<string | null>(null), [renameDraft, setRenameDraft] = useState('')
   const [moreMenuOpen, setMoreMenuOpen] = useState(false), [zoomMenuOpen, setZoomMenuOpen] = useState(false), [shapeMenuOpen, setShapeMenuOpen] = useState(false)
   const [stylePanelCollapsed, setStylePanelCollapsed] = useState(() => readBooleanPreference(STYLE_PANEL_COLLAPSED_KEY) ?? false)
   const setStylePanelCollapsedPreference = (collapsed: boolean): void => {
@@ -278,12 +279,20 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
     : syncStatus.phase === 'ready' ? `选区已就绪 · ${syncStatus.count} 个元素` : syncStatus.phase === 'preparing' ? `正在准备选区 · ${syncStatus.count} 个元素…` : '选区同步失败'
   const setTool = (tool: string) => { editor?.setCurrentTool(tool); setShapeMenuOpen(false) }
   const text = (zh: string, en: string) => lang === 'en' ? en : zh
-  const renameCurrentPage = (): void => {
-    if (!editor || !currentPage) return
-    const nextName = window.prompt(text('页面名称', 'Page name'), currentPage.name)
-    if (nextName !== null) editor.renamePage(currentPage.id, nextName)
+  const beginRenamePage = (): void => {
+    if (!currentPage) return
+    setRenamingPageId(currentPage.id)
+    setRenameDraft(currentPage.name)
+  }
+  const commitRenamePage = (): void => {
+    if (editor && renamingPageId !== null) editor.renamePage(renamingPageId, renameDraft)
+    setRenamingPageId(null)
+    setRenameDraft('')
     setPageMenuOpen(false)
     setMainMenuOpen(false)
+  }
+  const renameCurrentPage = (): void => {
+    beginRenamePage()
   }
   const applyStyle = (style: string, value: unknown): void => { editor?.applyStyle(style, value) }
   const handleImageFiles = async (files: File[]): Promise<void> => {
@@ -324,7 +333,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         <button type="button" className="dsh-ig-fabric-icon-btn" title={text('画布菜单', 'Canvas menu')} aria-label={text('画布菜单', 'Canvas menu')} aria-expanded={mainMenuOpen} onClick={() => { setMainMenuOpen(value => !value); setPageMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}><Menu size={18}/></button>
         {mainMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-page-menu">
           <button type="button" onClick={() => { editor.addPage(); setMainMenuOpen(false) }}><Plus size={14}/>{text('新建页面', 'New page')}</button>
-          <button type="button" onClick={renameCurrentPage}><Pencil size={14}/>{text('重命名当前页面', 'Rename current page')}</button>
+          {renamingPageId === currentPage?.id ? <div className="dsh-ig-fabric-rename-row"><input autoFocus value={renameDraft} onChange={event => setRenameDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') commitRenamePage(); if (event.key === 'Escape') { setRenamingPageId(null); setMainMenuOpen(false) } }} aria-label={text('页面名称', 'Page name')} /><button type="button" onClick={commitRenamePage} title={text('确认', 'Confirm')}><Check size={14}/></button><button type="button" onClick={() => { setRenamingPageId(null); setMainMenuOpen(false) }} title={text('取消', 'Cancel')}><X size={14}/></button></div> : <button type="button" onClick={renameCurrentPage}><Pencil size={14}/>{text('重命名当前页面', 'Rename current page')}</button>}
           <button type="button" disabled={editor.getPages().length < 2} onClick={() => { editor.deletePage(editor.getCurrentPageId()); setMainMenuOpen(false) }}><Trash2 size={14}/>{text('删除当前页面', 'Delete current page')}</button>
           <div className="dsh-ig-fabric-popover-sep"/>
           <button type="button" onClick={() => { editor.zoomToFit(); setMainMenuOpen(false) }}><Maximize size={14}/>{text('适合内容', 'Fit content')}</button>
@@ -340,7 +349,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         {pageMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-page-menu">
           {editor.getPages().map((page, index) => <button key={page.id} type="button" className={page.id === editor.getCurrentPageId() ? 'is-active' : ''} onClick={() => { editor.setCurrentPage(page.id); setPageMenuOpen(false) }}>{page.name || `${text('页面', 'Page')} ${index + 1}`}</button>)}
           <div className="dsh-ig-fabric-popover-sep"/>
-          <button type="button" onClick={renameCurrentPage}><Pencil size={14}/>{text('重命名当前页面', 'Rename current page')}</button>
+          {renamingPageId === currentPage?.id ? <div className="dsh-ig-fabric-rename-row"><input autoFocus value={renameDraft} onChange={event => setRenameDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') commitRenamePage(); if (event.key === 'Escape') { setRenamingPageId(null); setPageMenuOpen(false) } }} aria-label={text('页面名称', 'Page name')} /><button type="button" onClick={commitRenamePage} title={text('确认', 'Confirm')}><Check size={14}/></button><button type="button" onClick={() => { setRenamingPageId(null); setPageMenuOpen(false) }} title={text('取消', 'Cancel')}><X size={14}/></button></div> : <button type="button" onClick={renameCurrentPage}><Pencil size={14}/>{text('重命名当前页面', 'Rename current page')}</button>}
           <button type="button" onClick={() => { editor.addPage(); setPageMenuOpen(false) }}><Plus size={14}/>{text('新建页面', 'New page')}</button>
           <button type="button" disabled={editor.getPages().length < 2} onClick={() => { editor.deletePage(editor.getCurrentPageId()); setPageMenuOpen(false) }}><Trash2 size={14}/>{text('删除当前页面', 'Delete current page')}</button>
         </div>}

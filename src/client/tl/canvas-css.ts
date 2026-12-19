@@ -48,6 +48,7 @@ export const CANVAS_CSS = String.raw`
 .dsh-ig-fabric-canvas .dsh-ig-fabric-more-menu{top:calc(100% + 8px);right:0;left:auto}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-popover button{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 9px;border:0;border-radius:7px;background:transparent;color:inherit;font-size:12.5px;text-align:left;cursor:pointer;white-space:nowrap}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-popover button:hover{background:var(--ig-hover,#f1f5f9)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-rename-row{display:flex;align-items:center;gap:3px;padding:3px}.dsh-ig-fabric-canvas .dsh-ig-fabric-rename-row input{min-width:0;width:118px;height:28px;padding:0 7px;border:1px solid var(--ig-line,#e2e8f0);border-radius:6px;background:var(--ig-bg,#fff);color:inherit;font-size:12px;outline:none}.dsh-ig-fabric-canvas .dsh-ig-fabric-rename-row input:focus{border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,.14)}.dsh-ig-fabric-canvas .dsh-ig-fabric-rename-row button{width:28px;height:28px;padding:0;justify-content:center}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-popover button.is-active{background:#eff6ff;color:#2563eb;font-weight:600}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-popover button:disabled{opacity:.38;cursor:default}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-popover-sep{height:1px;margin:4px 2px;background:var(--ig-line,#e2e8f0)}
