@@ -26,11 +26,6 @@ export function clearStudioTlCanvases(): boolean {
   clearAttachmentCache()
   return true
 }
-export function deselectStudioTlCanvases(): boolean {
-  if (!mountedEditors.size) return false
-  for (const editor of mountedEditors) editor.clearRuntimeSelection()
-  return true
-}
 export function restoreStudioTlCanvasSelections(): boolean {
   if (!mountedEditors.size) return false
   for (const editor of mountedEditors) editor.restorePersistedSelection()

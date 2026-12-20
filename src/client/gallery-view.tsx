@@ -44,7 +44,7 @@ import {
   type GalleryItem,
 } from './gallery-store.js'
 import { StudioView } from './studio-view.js'
-import { deselectStudioTlCanvases, restoreStudioTlCanvasSelections } from './tl/studio-tl-canvas.js'
+import { restoreStudioTlCanvasSelections } from './tl/studio-tl-canvas.js'
 import { galleryLanding } from './tl/gallery-image-transfer.js'
 import { pushTlLandings } from './tl/tl-canvas-bridge.js'
 import { InspirationView } from './inspiration-view.js'
@@ -189,8 +189,10 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   // sidebar tab hook; the main-area conversation tab passes none.
   const tabVisible = useTabInfo?.().tab?.visible
   useEffect(() => {
-    if (tabVisible === false) deselectStudioTlCanvases()
-    else if (tabVisible === true) restoreStudioTlCanvasSelections()
+    // Hiding the right pane is only a layout change. Keep the editor's runtime
+    // selection intact so canvas-sync continues mirroring the selected images
+    // while the pane is collapsed. Re-apply persisted ids when it is revealed.
+    if (tabVisible === true) restoreStudioTlCanvasSelections()
   }, [tabVisible])
 
   useEffect(() => {
