@@ -385,7 +385,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
       console.warn('[dsh-image-gen] image upload failed:', error)
     }
   }
-  const topbar = editor && <div className={`dsh-ig-fabric-topbar${toolbarHost ? ' is-docked' : ''}`} role="toolbar" aria-label={text('画布工具栏', 'Canvas toolbar')}>
+  const topbar = editor && <div className={`dsh-ig-fabric-topbar${toolbarHost ? ' is-docked' : ''}`} style={toolbarHost ? { border: 'none', borderRadius: 0, background: 'transparent', boxShadow: 'none' } : undefined} role="toolbar" aria-label={text('画布工具栏', 'Canvas toolbar')}>
       <div className="dsh-ig-fabric-menu-wrap">
         <button type="button" className="dsh-ig-fabric-page-btn" title={text('画布页面', 'Canvas page')} aria-label={text('选择页面', 'Select page')} aria-expanded={pageMenuOpen} onClick={() => { setPageMenuOpen(value => !value); setZoomMenuOpen(false); setShapeMenuOpen(false) }}>
           <span>{currentPage?.name || `${text('页面', 'Page')} 1`}</span><ChevronDown size={14}/>
