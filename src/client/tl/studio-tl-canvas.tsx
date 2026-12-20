@@ -1,5 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FC } from 'react'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Eraser, Frame, Hand, Hexagon, ImagePlus, Maximize, Menu, Minus, MoreHorizontal, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Scaling, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2, X } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Download, Eraser, Frame, Hand, Hexagon, ImagePlus, Maximize, Menu, Minus, MoreHorizontal, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Scaling, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2, X } from 'lucide-react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { blobToDataUrl } from '../browser-image-utils.js'
 import { readBooleanPreference, writeBooleanPreference } from '../ui-preferences.js'
@@ -11,6 +11,7 @@ import { clearTlLandings, getTlLandingGeneration, registerTlLandingConsumer, typ
 import { GALLERY_IMAGE_MIME, readGalleryImageDrop } from './gallery-image-transfer.js'
 import { CanvasEraseInFront, CanvasEraseTargetContext, notifyCanvasEraseClear, type CanvasEraseTarget } from './canvas-erase.js'
 import { CanvasEditor, CanvasEditorProvider, createShapeId, type CanvasAsset, type CanvasImageShape, type CanvasShape } from './fabric-editor.js'
+import { exportSelectedImagesToPsd } from './psd-export.js'
 
 const MAX_DISPLAY_SIDE = 380
 const GRID_GAP = 40
@@ -182,6 +183,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
     writeBooleanPreference(STYLE_PANEL_COLLAPSED_KEY, collapsed)
   }
   const [contextMenu, setContextMenu] = useState<MenuAnchor | null>(null)
+  const [psdExporting, setPsdExporting] = useState(false)
   const [notice, setNotice] = useState('')
   useEffect(() => {
     if (!notice) return
@@ -290,6 +292,23 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
     beginRenamePage()
   }
   const applyStyle = (style: string, value: unknown): void => { editor?.applyStyle(style, value) }
+  const exportPsd = async (): Promise<void> => {
+    if (!editor || psdExporting) return
+    const selectedImages = editor.getSelectedShapes().filter(shape => shape.type === 'image')
+    if (selectedImages.length === 0) {
+      setNotice(text('请先选择图片图层', 'Select at least one image layer'))
+      return
+    }
+    setPsdExporting(true)
+    try {
+      await exportSelectedImagesToPsd(editor, selectedImages, `dsh-canvas-${Date.now()}.psd`)
+      setNotice(text(`已导出 ${selectedImages.length} 个 PSD 图层`, `Exported ${selectedImages.length} PSD layers`))
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : text('PSD 导出失败', 'PSD export failed'))
+    } finally {
+      setPsdExporting(false)
+    }
+  }
   const handleImageFiles = async (files: File[]): Promise<void> => {
     const current = editorRef.current ?? editor
     const imageFiles = files.filter(file => file.type.startsWith('image/'))
@@ -359,7 +378,8 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         <button type="button" className="dsh-ig-fabric-icon-btn" title={text('更多', 'More')} aria-label={text('更多', 'More')} aria-expanded={moreMenuOpen} onClick={() => { setMoreMenuOpen(value => !value); setMainMenuOpen(false); setPageMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}><MoreHorizontal size={17}/></button>
         {moreMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-more-menu">
           <button type="button" disabled={!selected} onClick={() => { editor.duplicateSelection(); setMoreMenuOpen(false) }}><Copy size={14}/>{text('复制选中项', 'Duplicate selection')}</button>
-          <button type="button" disabled={!selected || eraseSessionActive} onClick={() => { editor.deleteShapes(editor.getSelectedShapes().filter(shape => !shape.isLocked).map(shape => shape.id)); setMoreMenuOpen(false) }}><Trash2 size={14}/>{text('删除选中项', 'Delete selection')}</button>
+           <button type="button" disabled={!selected || eraseSessionActive} onClick={() => { editor.deleteShapes(editor.getSelectedShapes().filter(shape => !shape.isLocked).map(shape => shape.id)); setMoreMenuOpen(false) }}><Trash2 size={14}/>{text('删除选中项', 'Delete selection')}</button>
+           <button type="button" disabled={!selected || psdExporting} onClick={() => { setMoreMenuOpen(false); void exportPsd() }}><Download size={14}/>{psdExporting ? text('正在导出 PSD…', 'Exporting PSD…') : text('导出选中图片为 PSD', 'Export selected images as PSD')}</button>
           <div className="dsh-ig-fabric-popover-sep"/>
           <button type="button" onClick={() => { editor.select(...editor.getCurrentPageShapes().filter(shape => !shape.isLocked).map(shape => shape.id)); setMoreMenuOpen(false) }}><MousePointer2 size={14}/>{text('全选', 'Select all')}</button>
           <button type="button" onClick={() => { editor.selectNone(); setMoreMenuOpen(false) }}>{text('取消选择', 'Deselect')}</button>

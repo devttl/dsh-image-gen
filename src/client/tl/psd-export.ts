@@ -1,0 +1,79 @@
+import type { CanvasEditor } from './fabric-editor.js'
+import type { CanvasShape } from './canvas-model.js'
+import { downloadBlobUrl } from '../browser-image-utils.js'
+
+function u16(value: number): Uint8Array { return Uint8Array.of((value >>> 8) & 255, value & 255) }
+function u32(value: number): Uint8Array { return Uint8Array.of((value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255) }
+function s16(value: number): Uint8Array { return u16(value < 0 ? value + 0x10000 : value) }
+function ascii(value: string): Uint8Array { return new TextEncoder().encode(value) }
+function concat(parts: Uint8Array[]): Uint8Array { const length = parts.reduce((sum, part) => sum + part.length, 0); const out = new Uint8Array(length); let offset = 0; for (const part of parts) { out.set(part, offset); offset += part.length } return out }
+function pad4(value: Uint8Array): Uint8Array { return value.length % 4 === 0 ? value : concat([value, new Uint8Array(4 - value.length % 4)]) }
+function pascalName(name: string): Uint8Array { const bytes = ascii(name.slice(0, 255)); const raw = concat([Uint8Array.of(bytes.length), bytes]); return pad4(raw) }
+function rgbaChannels(data: Uint8ClampedArray): Uint8Array[] { const channels = [new Uint8Array(data.length / 4), new Uint8Array(data.length / 4), new Uint8Array(data.length / 4), new Uint8Array(data.length / 4)]; for (let i = 0, p = 0; i < data.length; i += 4, p++) { channels[0]![p] = data[i]!; channels[1]![p] = data[i + 1]!; channels[2]![p] = data[i + 2]!; channels[3]![p] = data[i + 3]! } return channels }
+function channelRecord(id: number, bytes: number): Uint8Array { return concat([s16(id), u32(bytes + 2)]) }
+function layerRecord(layer: { name: string; left: number; top: number; right: number; bottom: number; channels: Uint8Array[]; opacity: number }): Uint8Array {
+  const channelBytes = layer.channels[0]!.length + 2
+  const channelTable = concat([channelRecord(0, channelBytes), channelRecord(1, channelBytes), channelRecord(2, channelBytes), channelRecord(-1, channelBytes)])
+  const extra = concat([u32(0), u32(0), pascalName(layer.name)])
+  return concat([s32(layer.top), s32(layer.left), s32(layer.bottom), s32(layer.right), u16(4), channelTable, ascii('8BIM'), ascii('norm'), Uint8Array.of(Math.max(0, Math.min(255, Math.round(layer.opacity * 255))), 0, 0, 0), u32(extra.length), extra])
+}
+function s32(value: number): Uint8Array { return u32(value < 0 ? value + 0x100000000 : value) }
+function channelData(channels: Uint8Array[]): Uint8Array { return concat(channels.map(channel => concat([u16(0), channel]))) }
+
+export async function exportSelectedImagesToPsd(editor: CanvasEditor, shapes: readonly CanvasShape[], filename = 'canvas-layers.psd'): Promise<void> {
+  const images = shapes.filter(shape => shape.type === 'image')
+  if (images.length === 0) throw new Error('Select at least one image layer')
+  const bounds = images.map(shape => editor.getShapePageBounds(shape.id)).filter((value) => value !== undefined)
+  if (bounds.length === 0) throw new Error('Selected image bounds are unavailable')
+  const minX = Math.floor(Math.min(...bounds.map(value => value.minX))), minY = Math.floor(Math.min(...bounds.map(value => value.minY)))
+  const maxX = Math.ceil(Math.max(...bounds.map(value => value.maxX))), maxY = Math.ceil(Math.max(...bounds.map(value => value.maxY)))
+  const width = Math.max(1, maxX - minX), height = Math.max(1, maxY - minY)
+  const layers: Array<{ name: string; left: number; top: number; right: number; bottom: number; channels: Uint8Array[]; opacity: number }> = []
+  for (const shape of images) {
+    const bound = editor.getShapePageBounds(shape.id)
+    if (!bound) continue
+    const rendered = await editor.toImageDataUrl([shape], { bounds: { x: bound.minX, y: bound.minY, w: bound.w, h: bound.h }, format: 'png', scale: 1, background: false })
+    const image = new Image()
+    await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error('Could not decode layer')); image.src = rendered.url })
+    const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.ceil(bound.w)); canvas.height = Math.max(1, Math.ceil(bound.h)); const context = canvas.getContext('2d'); if (!context) throw new Error('Canvas 2D unavailable'); context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+    layers.push({ name: String(shape.meta.name ?? shape.meta.prompt ?? shape.id), left: Math.round(bound.minX - minX), top: Math.round(bound.minY - minY), right: Math.round(bound.minX - minX) + canvas.width, bottom: Math.round(bound.minY - minY) + canvas.height, channels: rgbaChannels(pixels), opacity: shape.opacity })
+  }
+  layers.reverse()
+  const recordBytes = layers.map(layer => layerRecord(layer))
+  const channelBytes = layers.map(layer => channelData(layer.channels))
+  const layerInfo = concat([s16(layers.length), ...recordBytes, ...channelBytes])
+  const layerMask = concat([u32(layerInfo.length + 4), layerInfo, u32(0)])
+  const compositePixels = new Uint8ClampedArray(width * height * 4)
+  for (const layer of layers) {
+    const layerWidth = Math.max(0, layer.right - layer.left), layerHeight = Math.max(0, layer.bottom - layer.top)
+    for (let y = 0; y < layerHeight; y++) {
+      const targetY = layer.top + y
+      if (targetY < 0 || targetY >= height) continue
+      for (let x = 0; x < layerWidth; x++) {
+        const targetX = layer.left + x
+        if (targetX < 0 || targetX >= width) continue
+        const source = y * layerWidth + x, target = targetY * width + targetX
+        const alpha = layer.channels[3]![source]! * (layer.opacity / 255)
+        const oldAlpha = compositePixels[target * 4 + 3]!
+        const blend = alpha / 255
+        if (blend >= 1 || oldAlpha === 0) {
+          compositePixels[target * 4] = layer.channels[0]![source]!
+          compositePixels[target * 4 + 1] = layer.channels[1]![source]!
+          compositePixels[target * 4 + 2] = layer.channels[2]![source]!
+        } else if (blend > 0) {
+          const keep = 1 - blend
+          compositePixels[target * 4] = Math.round(layer.channels[0]![source]! * blend + compositePixels[target * 4]! * keep)
+          compositePixels[target * 4 + 1] = Math.round(layer.channels[1]![source]! * blend + compositePixels[target * 4 + 1]! * keep)
+          compositePixels[target * 4 + 2] = Math.round(layer.channels[2]![source]! * blend + compositePixels[target * 4 + 2]! * keep)
+        }
+        compositePixels[target * 4 + 3] = Math.max(oldAlpha, Math.round(alpha))
+      }
+    }
+  }
+  const header = concat([ascii('8BPS'), u16(1), new Uint8Array(6), u16(4), u32(height), u32(width), u16(8), u16(3)])
+  const sections = concat([u32(0), u32(0), layerMask])
+  const composite = concat([u16(0), ...rgbaChannels(compositePixels)])
+  const blob = new Blob([header.buffer as ArrayBuffer, sections.buffer as ArrayBuffer, composite.buffer as ArrayBuffer], { type: 'application/vnd.adobe.photoshop' })
+  const url = URL.createObjectURL(blob); downloadBlobUrl(url, filename); setTimeout(() => URL.revokeObjectURL(url), 30_000)
+}
