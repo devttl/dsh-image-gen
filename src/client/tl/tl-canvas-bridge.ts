@@ -24,6 +24,12 @@ export interface TlLandingItem {
   prompt?: string
   provider?: string
   model?: string
+  /** UI split batch metadata. Layers in one group are landed at the same origin. */
+  layerGroupId?: string
+  layerOrder?: number
+  layerName?: string
+  layerCanvasWidth?: number
+  layerCanvasHeight?: number
 }
 
 type TlLandingConsumer = (items: readonly TlLandingItem[]) => Promise<boolean>

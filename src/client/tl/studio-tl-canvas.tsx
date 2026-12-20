@@ -62,6 +62,29 @@ function focusLandedItems(editor: CanvasEditor, items: readonly TlLandingItem[])
 export async function landTlItems(editor: CanvasEditor, items: readonly TlLandingItem[], isActive: () => boolean, onUnreadable?: () => void): Promise<boolean> {
   const landedIds = landedIdsOf(editor), pending = items.filter(item => !landedIds.has(item.galleryId))
   if (!pending.length) { focusLandedItems(editor, items); return true }
+  const overlayGroupId = pending.length > 1 && pending.every(item => item.layerGroupId === pending[0]?.layerGroupId && item.layerGroupId !== undefined)
+    ? pending[0]!.layerGroupId
+    : undefined
+  if (overlayGroupId !== undefined) {
+    const assets: CanvasAsset[] = [], shapes: any[] = []
+    for (const [index, item] of pending.entries()) {
+      if (!isActive()) return false
+      const assetId = `asset:ig-${item.galleryId.replace(/[^A-Za-z0-9_-]/g, '_')}`
+      try {
+        const blob = await fetchAttachmentBlob(item.attachment), src = await blobToDataUrl(blob)
+        const width = item.layerCanvasWidth ?? item.attachment.width, height = item.layerCanvasHeight ?? item.attachment.height
+        assets.push({ id: assetId, typeName: 'asset', type: 'image', meta: {}, props: { name: item.layerName ?? item.attachment.name ?? item.galleryId, src, w: width > 0 ? width : 512, h: height > 0 ? height : 512, mimeType: blob.type || item.attachment.mediaType, isAnimated: item.attachment.mediaType === 'image/gif', fileSize: item.attachment.bytes } })
+        shapes.push({ id: createShapeId(`ig-${item.galleryId}`), type: 'image', x: 0, y: 0, props: { assetId, w: width > 0 ? width : 512, h: height > 0 ? height : 512 }, meta: { galleryId: item.galleryId, attachmentId: String(item.attachment.attachmentId), name: item.layerName ?? item.attachment.name ?? item.galleryId, layerGroupId: overlayGroupId, layerOrder: item.layerOrder ?? index, ...(item.prompt ? { prompt: item.prompt } : {}), ...(item.provider ? { provider: item.provider } : {}), ...(item.model ? { model: item.model } : {}) } })
+      } catch (error) {
+        console.warn('[dsh-image-gen] canvas layer landing skipped:', item.galleryId, error)
+        onUnreadable?.()
+      }
+    }
+    if (assets.length) editor.createAssets(assets)
+    if (shapes.length) editor.createShapes(shapes.sort((a, b) => Number(a.meta.layerOrder) - Number(b.meta.layerOrder)))
+    focusLandedItems(editor, pending)
+    return true
+  }
   const assets: CanvasAsset[] = []
   const landed: Array<{ galleryId: string; assetId: string; w: number; h: number; attachmentId: string; name: string; fromConversation: boolean; prompt?: string; provider?: string; model?: string }> = []
   for (const item of pending) {

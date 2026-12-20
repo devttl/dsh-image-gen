@@ -7,7 +7,16 @@ const EXTENSIONS = new Map([['image/png', 'png'], ['image/jpeg', 'jpg'], ['image
 type DragStart = { dataTransfer: DataTransfer | null; preventDefault(): void }
 
 export function galleryLanding(item: GalleryItem): TlLandingItem {
-  return { galleryId: item.id, attachment: item.attachment, prompt: item.prompt.slice(0, CANVAS_MAX_PROMPT_CHARS), provider: item.provider, model: item.model }
+  const inferred = /提取第\s*(\d+)\s*层「([^」]+)」/.exec(item.prompt)
+  const normalizedPrompt = inferred === null ? undefined : item.prompt.replace(inferred[0], '').replace(/\s+/g, ' ').trim().slice(0, 100)
+  const layerGroupId = item.layerGroupId ?? (normalizedPrompt === undefined ? undefined : `prompt-layer:${normalizedPrompt}`)
+  const layerOrder = item.layerOrder ?? (inferred === null ? undefined : Number(inferred[1]))
+  const layerName = item.layerName ?? inferred?.[2]
+  return {
+    galleryId: item.id, attachment: item.attachment, prompt: item.prompt.slice(0, CANVAS_MAX_PROMPT_CHARS), provider: item.provider, model: item.model,
+    ...(layerGroupId === undefined ? {} : { layerGroupId }), ...(layerOrder === undefined ? {} : { layerOrder }), ...(layerName === undefined ? {} : { layerName }),
+    ...(item.layerCanvasWidth === undefined ? {} : { layerCanvasWidth: item.layerCanvasWidth }), ...(item.layerCanvasHeight === undefined ? {} : { layerCanvasHeight: item.layerCanvasHeight }),
+  }
 }
 
 /** Internal drops resolve the attachment after landing; loaded blobs also support file drag-out. */

@@ -47,6 +47,12 @@ export interface GalleryItem {
   workspaceId?: string | undefined
   /** Conversation session ID where the image was generated */
   sessionId?: string | undefined
+  /** Optional UI split layer metadata; ordinary generated images omit it. */
+  layerGroupId?: string | undefined
+  layerOrder?: number | undefined
+  layerName?: string | undefined
+  layerCanvasWidth?: number | undefined
+  layerCanvasHeight?: number | undefined
   /** Attachment ids of the source images this image was edited from; used by the canvas to rebuild edit chains. Optional so records written by older versions stay readable. */
   sourceAttachmentIds?: string[] | undefined
   /** Raw pre-normalization bytes: an import the attachment layer changed, or a generated GIF it normalized to a still. */
