@@ -18,6 +18,14 @@ function layerRecord(layer: { name: string; left: number; top: number; right: nu
 }
 function s32(value: number): Uint8Array { return u32(value < 0 ? value + 0x100000000 : value) }
 function channelData(channels: Uint8Array[]): Uint8Array { return concat(channels.map(channel => concat([u16(0), channel]))) }
+function layerName(shape: CanvasShape, index: number): string {
+  const prompt = typeof shape.meta.prompt === 'string' ? shape.meta.prompt : ''
+  const quoted = /「([^」]+)」/.exec(prompt)?.[1]?.trim()
+  if (quoted) return quoted
+  const raw = typeof shape.meta.name === 'string' ? shape.meta.name.trim() : ''
+  if (raw && raw.toLowerCase() !== 'generated-image') return raw
+  return `Image ${index + 1}`
+}
 
 export async function exportSelectedImagesToPsd(editor: CanvasEditor, shapes: readonly CanvasShape[], filename = 'canvas-layers.psd'): Promise<void> {
   if (shapes.some(shape => shape.type !== 'image')) throw new Error('PSD export currently supports image layers only')
@@ -25,8 +33,12 @@ export async function exportSelectedImagesToPsd(editor: CanvasEditor, shapes: re
   if (images.length === 0) throw new Error('Select at least one image layer')
   const bounds = images.map(shape => editor.getShapePageBounds(shape.id)).filter((value) => value !== undefined)
   if (bounds.length === 0) throw new Error('Selected image bounds are unavailable')
-  const minX = Math.floor(Math.min(...bounds.map(value => value.minX))), minY = Math.floor(Math.min(...bounds.map(value => value.minY)))
-  const maxX = Math.ceil(Math.max(...bounds.map(value => value.maxX))), maxY = Math.ceil(Math.max(...bounds.map(value => value.maxY)))
+  const sourceAssets = editor.getAssets().filter(asset => asset.type === 'image')
+  const sourceWidth = Math.max(1, ...sourceAssets.map(asset => Number(asset.props.w) || 0))
+  const sourceHeight = Math.max(1, ...sourceAssets.map(asset => Number(asset.props.h) || 0))
+  const minX = 0, minY = 0
+  const maxX = Math.max(sourceWidth, Math.ceil(Math.max(...bounds.map(value => value.maxX))))
+  const maxY = Math.max(sourceHeight, Math.ceil(Math.max(...bounds.map(value => value.maxY))))
   const exportScale = Math.min(4, Math.max(1, ...images.map(shape => {
     const asset = shape.props.assetId ? editor.getAsset(shape.props.assetId) : undefined
     const visualW = Number(shape.props.w) || 1, visualH = Number(shape.props.h) || 1
@@ -34,7 +46,7 @@ export async function exportSelectedImagesToPsd(editor: CanvasEditor, shapes: re
   })))
   const width = Math.max(1, Math.ceil((maxX - minX) * exportScale)), height = Math.max(1, Math.ceil((maxY - minY) * exportScale))
   const layers: Array<{ name: string; left: number; top: number; right: number; bottom: number; channels: Uint8Array[]; opacity: number }> = []
-  for (const shape of images) {
+  for (const [index, shape] of images.entries()) {
     const bound = editor.getShapePageBounds(shape.id)
     if (!bound) continue
     const rendered = await editor.toImageDataUrl([shape], { bounds: { x: bound.minX, y: bound.minY, w: bound.w, h: bound.h }, format: 'png', scale: exportScale, background: false })
@@ -42,7 +54,7 @@ export async function exportSelectedImagesToPsd(editor: CanvasEditor, shapes: re
     await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error('Could not decode layer')); image.src = rendered.url })
     const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.ceil(bound.w * exportScale)); canvas.height = Math.max(1, Math.ceil(bound.h * exportScale)); const context = canvas.getContext('2d'); if (!context) throw new Error('Canvas 2D unavailable'); context.drawImage(image, 0, 0, canvas.width, canvas.height)
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
-    layers.push({ name: String(shape.meta.name ?? shape.meta.prompt ?? shape.id), left: Math.round((bound.minX - minX) * exportScale), top: Math.round((bound.minY - minY) * exportScale), right: Math.round((bound.minX - minX) * exportScale) + canvas.width, bottom: Math.round((bound.minY - minY) * exportScale) + canvas.height, channels: rgbaChannels(pixels), opacity: shape.opacity })
+    layers.push({ name: layerName(shape, index), left: Math.round((bound.minX - minX) * exportScale), top: Math.round((bound.minY - minY) * exportScale), right: Math.round((bound.minX - minX) * exportScale) + canvas.width, bottom: Math.round((bound.minY - minY) * exportScale) + canvas.height, channels: rgbaChannels(pixels), opacity: shape.opacity })
   }
   // Canvas records are already stored in bottom-to-top paint order. PSD layer
   // records use that same order for the layer stack; reversing here makes the
