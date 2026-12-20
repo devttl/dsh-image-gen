@@ -38,7 +38,9 @@ export async function exportSelectedImagesToPsd(editor: CanvasEditor, shapes: re
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
     layers.push({ name: String(shape.meta.name ?? shape.meta.prompt ?? shape.id), left: Math.round(bound.minX - minX), top: Math.round(bound.minY - minY), right: Math.round(bound.minX - minX) + canvas.width, bottom: Math.round(bound.minY - minY) + canvas.height, channels: rgbaChannels(pixels), opacity: shape.opacity })
   }
-  layers.reverse()
+  // Canvas records are already stored in bottom-to-top paint order. PSD layer
+  // records use that same order for the layer stack; reversing here makes the
+  // Photoshop layer panel disagree with the canvas.
   const recordBytes = layers.map(layer => layerRecord(layer))
   const channelBytes = layers.map(layer => channelData(layer.channels))
   const layerInfo = concat([s16(layers.length), ...recordBytes, ...channelBytes])
