@@ -12,8 +12,7 @@ function pascalName(name: string): Uint8Array { const bytes = ascii(name.slice(0
 function rgbaChannels(data: Uint8ClampedArray): Uint8Array[] { const channels = [new Uint8Array(data.length / 4), new Uint8Array(data.length / 4), new Uint8Array(data.length / 4), new Uint8Array(data.length / 4)]; for (let i = 0, p = 0; i < data.length; i += 4, p++) { channels[0]![p] = data[i]!; channels[1]![p] = data[i + 1]!; channels[2]![p] = data[i + 2]!; channels[3]![p] = data[i + 3]! } return channels }
 function channelRecord(id: number, bytes: number): Uint8Array { return concat([s16(id), u32(bytes + 2)]) }
 function layerRecord(layer: { name: string; left: number; top: number; right: number; bottom: number; channels: Uint8Array[]; opacity: number }): Uint8Array {
-  const channelBytes = layer.channels[0]!.length + 2
-  const channelTable = concat([channelRecord(0, channelBytes), channelRecord(1, channelBytes), channelRecord(2, channelBytes), channelRecord(-1, channelBytes)])
+  const channelTable = concat([channelRecord(0, layer.channels[0]!.length), channelRecord(1, layer.channels[1]!.length), channelRecord(2, layer.channels[2]!.length), channelRecord(-1, layer.channels[3]!.length)])
   const extra = concat([u32(0), u32(0), pascalName(layer.name)])
   return concat([s32(layer.top), s32(layer.left), s32(layer.bottom), s32(layer.right), u16(4), channelTable, ascii('8BIM'), ascii('norm'), Uint8Array.of(Math.max(0, Math.min(255, Math.round(layer.opacity * 255))), 0, 0, 0), u32(extra.length), extra])
 }
@@ -43,7 +42,8 @@ export async function exportSelectedImagesToPsd(editor: CanvasEditor, shapes: re
   const recordBytes = layers.map(layer => layerRecord(layer))
   const channelBytes = layers.map(layer => channelData(layer.channels))
   const layerInfo = concat([s16(layers.length), ...recordBytes, ...channelBytes])
-  const layerMask = concat([u32(layerInfo.length + 4), layerInfo, u32(0)])
+  // Layer and mask info: section length, layer info length + data, global mask length.
+  const layerMask = concat([u32(4 + layerInfo.length + 4), u32(layerInfo.length), layerInfo, u32(0)])
   const compositePixels = new Uint8ClampedArray(width * height * 4)
   for (const layer of layers) {
     const layerWidth = Math.max(0, layer.right - layer.left), layerHeight = Math.max(0, layer.bottom - layer.top)
