@@ -20,6 +20,7 @@ function s32(value: number): Uint8Array { return u32(value < 0 ? value + 0x10000
 function channelData(channels: Uint8Array[]): Uint8Array { return concat(channels.map(channel => concat([u16(0), channel]))) }
 
 export async function exportSelectedImagesToPsd(editor: CanvasEditor, shapes: readonly CanvasShape[], filename = 'canvas-layers.psd'): Promise<void> {
+  if (shapes.some(shape => shape.type !== 'image')) throw new Error('PSD export currently supports image layers only')
   const images = shapes.filter(shape => shape.type === 'image')
   if (images.length === 0) throw new Error('Select at least one image layer')
   const bounds = images.map(shape => editor.getShapePageBounds(shape.id)).filter((value) => value !== undefined)

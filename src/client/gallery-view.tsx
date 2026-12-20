@@ -135,8 +135,9 @@ export interface GalleryViewTabProps {
 
 export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   const { locale, sessionId, useSessions, useWorkspaces, credentialEvents, inSidebar, defaultTab, initialCanvasSurface, useTabInfo, onOpenSettings, onOpenPluginDetail, tabScope = 'conversation', showTabBar = true, rememberTab = true } = props
-  const tabMemoryKey = tabScope === 'sidebar' ? LAST_SIDEBAR_TAB_KEY : LAST_CONVERSATION_TAB_KEY
-  const surfaceMemoryKey = tabScope === 'sidebar' ? LAST_SIDEBAR_SURFACE_KEY : LAST_CONVERSATION_SURFACE_KEY
+  const memorySuffix = sessionId === undefined ? '' : `:${sessionId}`
+  const tabMemoryKey = (tabScope === 'sidebar' ? LAST_SIDEBAR_TAB_KEY : LAST_CONVERSATION_TAB_KEY) + memorySuffix
+  const surfaceMemoryKey = (tabScope === 'sidebar' ? LAST_SIDEBAR_SURFACE_KEY : LAST_CONVERSATION_SURFACE_KEY) + memorySuffix
   const [activeTab, setActiveTab] = useState<TabKey>(() => rememberTab ? readLastTab(tabMemoryKey, defaultTab ?? 'gallery') : (defaultTab ?? 'gallery'))
   const [studioCanvasSurface, setStudioCanvasSurface] = useState<'preview' | 'infinite'>(() => readLastSurface(surfaceMemoryKey, initialCanvasSurface ?? 'preview'))
   const [studioDraft, setStudioDraft] = useState<string | undefined>(undefined)
@@ -151,6 +152,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   }, [studioCanvasSurface, surfaceMemoryKey])
   const openInfiniteCanvasNonceRef = useRef(0)
   const [items, setItems] = useState<GalleryItem[]>([])
+  const [galleryLoadError, setGalleryLoadError] = useState<string | null>(null)
   const [renderLimit, setRenderLimit] = useState(GALLERY_RENDER_BATCH)
   const gallerySentinelRef = useRef<HTMLDivElement | null>(null)
   const [search, setSearch] = useState('')
@@ -441,6 +443,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
       // must not look like an empty gallery and delete every original.
       void getGalleryItemsStrict().then((res) => {
         if (!active) return
+        setGalleryLoadError(null)
         setItems(prev => mergeGalleryItems(prev, res))
         if (!pruned) {
           // One sweep per mount drops thumbnails left behind by older deletions
@@ -454,6 +457,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
         }
       }).catch((err: unknown) => {
         console.warn('[dsh-image-gen] Failed to read gallery items:', err)
+        if (active) setGalleryLoadError(err instanceof Error ? err.message : String(err))
       })
     }
     load()
@@ -1488,7 +1492,13 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
       {/* 3. Main View Body */}
       <div className={`dsh-ig-gallery-page-body ${activeTab === 'studio' ? 'is-workbench' : ''}`}>
         {activeTab === 'gallery' || activeTab === 'favorites' ? (
-          items.length === 0 ? (
+          galleryLoadError !== null ? (
+            <div className="dsh-ig-gallery-empty">
+              <AlertTriangle className="dsh-ig-gallery-empty-icon" size={44} />
+              <div className="dsh-ig-gallery-empty-title">{lang === 'en' ? 'Gallery could not be loaded' : '图库读取失败'}</div>
+              <div className="dsh-ig-gallery-empty-desc">{galleryLoadError}</div>
+            </div>
+          ) : items.length === 0 ? (
             <div className="dsh-ig-gallery-empty">
               <svg className="dsh-ig-gallery-empty-icon" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
