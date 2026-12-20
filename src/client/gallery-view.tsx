@@ -1572,7 +1572,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
         ) : activeTab === 'inspiration' ? (
           <InspirationView locale={locale} onUsePrompt={useInspirationPrompt} onUseReference={useInspirationReference} />
         ) : (
-          <StudioView locale={locale} credentialEvents={credentialEvents} workspace={activeWorkspace} initialPrompt={studioDraft} initialReference={studioReference} initialCanvasSurface={studioCanvasSurface} onCanvasSurfaceChange={setStudioCanvasSurface} showInfiniteCanvasHint={!inSidebar} openInfiniteCanvasRequest={openInfiniteCanvasRequest} onOpenInfiniteCanvasApplied={clearOpenInfiniteCanvasRequest} onInitialPromptApplied={clearStudioDraft} onInitialReferenceApplied={clearStudioReference} onOpenInspiration={() => setActiveTab('inspiration')} />
+          <StudioView locale={locale} credentialEvents={credentialEvents} workspace={activeWorkspace} initialPrompt={studioDraft} initialReference={studioReference} initialCanvasSurface={studioCanvasSurface} onCanvasSurfaceChange={setStudioCanvasSurface} canvasActive={!inSidebar || tabVisible !== false} showInfiniteCanvasHint={!inSidebar} openInfiniteCanvasRequest={openInfiniteCanvasRequest} onOpenInfiniteCanvasApplied={clearOpenInfiniteCanvasRequest} onInitialPromptApplied={clearStudioDraft} onInitialReferenceApplied={clearStudioReference} onOpenInspiration={() => setActiveTab('inspiration')} />
         )}
       </div>
 

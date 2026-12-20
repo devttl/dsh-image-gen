@@ -28,6 +28,7 @@ export interface CanvasSelectionImage {
 export interface CanvasMirrorEntry {
   clientInstance: string
   connected: true
+  active: boolean
   nodeCount: number
   nodes: readonly CanvasNodeSummary[]
   selectionCount: number
@@ -96,10 +97,12 @@ function describeNode(node: CanvasNodeSummary): string {
 /** The most recently applied connected entry, or undefined when none is connected. */
 function freshestEntry(entries: Iterable<CanvasMirrorEntry>): CanvasMirrorEntry | undefined {
   let latest: CanvasMirrorEntry | undefined
+  let activeLatest: CanvasMirrorEntry | undefined
   for (const entry of entries) {
     if (latest === undefined || entry.seq > latest.seq) latest = entry
+    if (entry.active && (activeLatest === undefined || entry.seq > activeLatest.seq)) activeLatest = entry
   }
-  return latest
+  return activeLatest ?? latest
 }
 
 /**
@@ -147,6 +150,7 @@ export class CanvasMirror {
     this.entries.set(push.clientInstance, {
       clientInstance: push.clientInstance,
       connected: true,
+      active: push.active !== false,
       nodeCount: push.nodeCount,
       nodes: [...(push.nodes ?? [])],
       selectionCount,

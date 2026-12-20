@@ -173,7 +173,7 @@ export interface CanvasSyncStatus {
 
 export type CanvasSyncHandle = (() => void) & { retry(): void }
 
-export function startCanvasSync(editor: CanvasEditor, onStatus: (status: CanvasSyncStatus) => void = () => {}): CanvasSyncHandle {
+export function startCanvasSync(editor: CanvasEditor, onStatus: (status: CanvasSyncStatus) => void = () => {}, isActive: () => boolean = () => true): CanvasSyncHandle {
   // A fresh sync instance (including after clear) must not reuse sequence ids.
   const clientInstance = `${String(editor.id).slice(0, 36)}-${Math.random().toString(36).slice(2, 10)}`
   let disposed = false
@@ -234,6 +234,7 @@ export function startCanvasSync(editor: CanvasEditor, onStatus: (status: CanvasS
     const payload: CanvasStatePush = {
       clientInstance,
       connected: true,
+      active: isActive(),
       nodeCount: summary.nodeCount,
       nodes: summary.nodes,
       selection: { count: summary.selectionCount, kinds: summary.selectionKinds, items: preparedItems ?? summary.selectionItems },

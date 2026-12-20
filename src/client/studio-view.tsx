@@ -221,7 +221,8 @@ export const StudioView: FC<{
   onOpenInfiniteCanvasApplied?(): void
   onOpenInspiration?(): void
   onCanvasSurfaceChange?(surface: 'preview' | 'infinite'): void
-}> = ({ locale, credentialEvents, workspace, initialPrompt, initialReference, initialCanvasSurface, onCanvasSurfaceChange, showInfiniteCanvasHint, openInfiniteCanvasRequest, onOpenInfiniteCanvasApplied, onInitialPromptApplied, onInitialReferenceApplied, onOpenInspiration }) => {
+  canvasActive?: boolean
+}> = ({ locale, credentialEvents, workspace, initialPrompt, initialReference, initialCanvasSurface, onCanvasSurfaceChange, canvasActive = true, showInfiniteCanvasHint, openInfiniteCanvasRequest, onOpenInfiniteCanvasApplied, onInitialPromptApplied, onInitialReferenceApplied, onOpenInspiration }) => {
   const [lang, setLang] = useState<'zh' | 'en'>(() => locale?.getSnapshot?.().active?.startsWith('en') ? 'en' : 'zh')
   const [config, setConfig] = useState<StudioConfigResponse | null>(null)
   const [configLoading, setConfigLoading] = useState(true)
@@ -1987,7 +1988,7 @@ export const StudioView: FC<{
             </div>
           )}
           {canvasSurface === 'infinite' ? (
-            <StudioTlCanvas lang={lang} editTarget={canvasEraseTarget} />
+            <StudioTlCanvas lang={lang} editTarget={canvasEraseTarget} active={canvasActive} />
           ) : (
           <div
             className={`dsh-ig-canvas ${isDragging ? 'is-dragging' : ''}`}

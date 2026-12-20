@@ -5,7 +5,7 @@ import { blobToDataUrl } from '../browser-image-utils.js'
 import { readBooleanPreference, writeBooleanPreference } from '../ui-preferences.js'
 import { clearAttachmentCache, fetchAttachmentBlob } from '../image-cache.js'
 import { CANVAS_MAX_PROMPT_CHARS } from '../../shared.js'
-import { startCanvasSync, type CanvasSyncStatus } from './canvas-sync.js'
+import { startCanvasSync, type CanvasSyncHandle, type CanvasSyncStatus } from './canvas-sync.js'
 import { CanvasContextMenu, type MenuAnchor } from './canvas-context-menu.js'
 import { clearTlLandings, getTlLandingGeneration, registerTlLandingConsumer, type TlLandingItem } from './tl-canvas-bridge.js'
 import { GALLERY_IMAGE_MIME, readGalleryImageDrop } from './gallery-image-transfer.js'
@@ -168,9 +168,12 @@ function normalizeColor(value: unknown): string {
   return COLOR_ALIASES[raw] ?? raw
 }
 
-export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTarget | undefined }> = memo(function StudioTlCanvas({ lang = 'zh', editTarget }) {
+export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTarget | undefined; active?: boolean }> = memo(function StudioTlCanvas({ lang = 'zh', editTarget, active = true }) {
   const hostRef = useRef<HTMLDivElement | null>(null), elementRef = useRef<HTMLCanvasElement | null>(null)
-  const editorRef = useRef<CanvasEditor | null>(null), syncRef = useRef<(() => void) | null>(null), retrySync = useRef<() => void>(() => {})
+  const editorRef = useRef<CanvasEditor | null>(null), syncRef = useRef<CanvasSyncHandle | null>(null), retrySync = useRef<() => void>(() => {})
+  const activeRef = useRef(active)
+  activeRef.current = active
+  useEffect(() => { retrySync.current() }, [active])
   const [editor, setEditor] = useState<CanvasEditor | null>(null), [syncStatus, setSyncStatus] = useState<CanvasSyncStatus>({ phase: 'idle', count: 0 })
   const [landingError, setLandingError] = useState(false), [initializing, setInitializing] = useState(true), [canvasError, setCanvasError] = useState(''), [persistenceError, setPersistenceError] = useState(''), [warnings, setWarnings] = useState<string[]>([])
   const [eraseSessionActive, setEraseSessionActive] = useState(false)
@@ -233,7 +236,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         ? 'Canvas changes could not be saved locally. Check browser storage space and try again.'
         : '画布更改无法保存到本地，请检查浏览器存储空间后重试。')
     })
-    let active = true, stopLanding = () => {}, stopSync = () => {}
+    let active = true, stopLanding = () => {}, stopSync: CanvasSyncHandle = Object.assign(() => {}, { retry: () => {} })
     const onKeyDown = (event: KeyboardEvent) => instance.handleKeyDown(event)
     const onKeyUp = (event: KeyboardEvent) => instance.handleKeyUp(event)
     host.addEventListener('keydown', onKeyDown); host.addEventListener('keyup', onKeyUp); window.addEventListener('keyup', onKeyUp)
@@ -247,7 +250,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         const generation = getTlLandingGeneration(); setLandingError(false)
         return landTlItems(instance, items, () => active && generation === getTlLandingGeneration(), () => setLandingError(true))
       })
-      stopSync = startCanvasSync(instance, setSyncStatus); syncRef.current = stopSync; retrySync.current = () => stopSync()
+       stopSync = startCanvasSync(instance, setSyncStatus, () => activeRef.current); syncRef.current = stopSync; retrySync.current = () => stopSync.retry()
       const clear = (): void => {
         setLandingError(false); notifyCanvasEraseClear(instance); stopSync()
         instance.complete(); instance.run(() => {
@@ -255,8 +258,8 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
           for (const page of instance.getPages().slice(1)) instance.deletePage(page.id)
           instance.deleteAssets(instance.getAssets()); instance.setCamera({ x: 0, y: 0, z: 1 })
         }, { history: 'ignore', ignoreShapeLock: true })
-        instance.clearHistory(); stopSync = startCanvasSync(instance, setSyncStatus); syncRef.current = stopSync
-        retrySync.current = () => stopSync()
+        instance.clearHistory(); stopSync = startCanvasSync(instance, setSyncStatus, () => activeRef.current); syncRef.current = stopSync
+        retrySync.current = () => stopSync.retry()
       }
       mountedCanvases.add(clear)
       ;(instance as any).__clear = clear

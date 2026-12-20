@@ -170,6 +170,8 @@ export interface CanvasStatePush {
   clientInstance: string
   /** False on the final push right before a canvas unmounts. */
   connected: boolean
+  /** Whether this mounted canvas is the currently visible/active surface. */
+  active?: boolean
   /** Total shape count on the current page (the node list may be capped). */
   nodeCount: number
   /** Capped shape inventory, capped client-side before transport. */

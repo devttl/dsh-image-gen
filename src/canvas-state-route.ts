@@ -97,6 +97,7 @@ function parsePush(value: unknown): CanvasStatePush {
   const clientInstance = boundedString(record.clientInstance, 1, MAX_CLIENT_INSTANCE_CHARS)
   if (clientInstance === undefined) throw new InvalidPush()
   if (typeof record.connected !== 'boolean') throw new InvalidPush()
+  if (record.active !== undefined && typeof record.active !== 'boolean') throw new InvalidPush()
   if (!nonNegativeInteger(record.nodeCount) || record.nodeCount > MAX_NODE_COUNT) throw new InvalidPush()
   if (!nonNegativeInteger(record.updatedAt)) throw new InvalidPush()
   if (Math.abs(record.updatedAt - Date.now()) > 5 * 60_000) throw new InvalidPush()
@@ -150,6 +151,7 @@ function parsePush(value: unknown): CanvasStatePush {
   return {
     clientInstance,
     connected: record.connected,
+    ...(record.active === undefined ? {} : { active: record.active }),
     nodeCount: record.nodeCount,
     ...(nodes === undefined ? {} : { nodes }),
     ...(selection === undefined ? {} : { selection }),
