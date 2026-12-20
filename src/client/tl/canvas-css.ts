@@ -32,6 +32,8 @@ export const CANVAS_CSS = String.raw`
 
 /* Top-left page and history toolbar */
 .dsh-ig-fabric-canvas .dsh-ig-fabric-topbar{position:absolute;z-index:30;top:14px;left:14px;display:flex;flex-wrap:wrap;align-items:center;gap:2px;width:max-content;max-width:calc(100% - 28px);min-height:44px;height:auto;overflow:visible;padding:5px 6px;border:1px solid var(--ig-line,#e2e8f0);border-radius:12px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 10px rgba(15,23,42,.08)}
+.dsh-ig-fabric-canvas.dsh-ig-fabric-toolbar-host{position:relative;display:flex;flex:0 1 auto;align-items:center;width:auto;height:auto;min-width:0;min-height:40px;max-width:100%;overflow:visible;background:transparent;background-image:none;outline:none;touch-action:auto;isolation:auto}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-topbar.is-docked{position:relative;z-index:auto;top:auto;left:auto;flex-wrap:nowrap;width:max-content;max-width:100%;min-height:40px;height:40px;overflow:visible;padding:0 5px;box-shadow:none}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer;transition:background .12s,color .12s}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn:hover{background:var(--ig-hover,#f1f5f9)}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn:disabled{opacity:.35;cursor:default}

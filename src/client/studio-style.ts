@@ -56,6 +56,7 @@ body[data-ds-dark-theme] .dsh-ig-workbench{--ig-danger:#f08c8c;--ig-warn:#e5b76a
 .dsh-ig-canvas-toolbar{height:var(--ig-header-h);flex:0 0 var(--ig-header-h);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--ig-line)}
 .dsh-ig-canvas-toolbar-left,.dsh-ig-canvas-toolbar-right{display:flex;align-items:center;gap:6px;min-width:0}
 .dsh-ig-canvas-toolbar-left{justify-self:start}
+.dsh-ig-canvas-action-host{display:flex;align-items:center;flex:0 1 auto;min-width:0;max-width:min(560px,calc(100vw - 120px));overflow:visible}
 .dsh-ig-canvas-toolbar-right{justify-self:end}
 .dsh-ig-canvas-toolbar-center{display:flex;align-items:center;justify-self:center;gap:6px;min-width:0}
 .dsh-ig-toolbar-divider{width:1px;height:16px;background:var(--ig-line);flex-shrink:0;margin:0 2px}

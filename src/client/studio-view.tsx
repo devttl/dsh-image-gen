@@ -251,6 +251,7 @@ export const StudioView: FC<{
   const workbenchRootRef = useRef<HTMLElement | null>(null)
   const canvasColumnRef = useRef<HTMLElement | null>(null)
   const canvasToolbarRef = useRef<HTMLDivElement | null>(null)
+  const [canvasToolbarHost, setCanvasToolbarHost] = useState<HTMLDivElement | null>(null)
   const canvasToolbarNaturalWidthRef = useRef(0)
   const [canvasToolbarCompact, setCanvasToolbarCompact] = useState(false)
   /** Set once the user toggles the rail by hand; auto-folding then stands down for this mount. */
@@ -1914,6 +1915,9 @@ export const StudioView: FC<{
                   </div>
                 )}
               </div>
+              <div className="dsh-ig-canvas-action-host">
+                <div ref={setCanvasToolbarHost} className="dsh-ig-fabric-canvas dsh-ig-fabric-toolbar-host" />
+              </div>
             </div>
             {/* Canvas-surface toggle sits centered so the entry point to the
              * infinite canvas reads at a glance in both surfaces. */}
@@ -1988,7 +1992,7 @@ export const StudioView: FC<{
             </div>
           )}
           {canvasSurface === 'infinite' ? (
-            <StudioTlCanvas lang={lang} editTarget={canvasEraseTarget} active={canvasActive} />
+            <StudioTlCanvas lang={lang} editTarget={canvasEraseTarget} active={canvasActive} toolbarHost={canvasToolbarHost} />
           ) : (
           <div
             className={`dsh-ig-canvas ${isDragging ? 'is-dragging' : ''}`}
