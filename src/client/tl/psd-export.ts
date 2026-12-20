@@ -1,6 +1,6 @@
 import type { CanvasEditor } from './fabric-editor.js'
 import type { CanvasShape } from './canvas-model.js'
-import { downloadBlobUrl } from '../browser-image-utils.js'
+import { createZipBlob, downloadBlobUrl, type ZipFileInput } from '../browser-image-utils.js'
 
 function u16(value: number): Uint8Array { return Uint8Array.of((value >>> 8) & 255, value & 255) }
 function u32(value: number): Uint8Array { return Uint8Array.of((value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255) }
@@ -25,6 +25,41 @@ function layerName(shape: CanvasShape, index: number): string {
   const raw = typeof shape.meta.name === 'string' ? shape.meta.name.trim() : ''
   if (raw && raw.toLowerCase() !== 'generated-image') return raw
   return `Image ${index + 1}`
+}
+function safeFileName(value: string): string {
+  return value.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/g, '').slice(0, 120) || 'image'
+}
+
+/** Export every selected image as its own transparent PNG in one ZIP archive. */
+export async function exportSelectedImagesAsPngZip(editor: CanvasEditor, shapes: readonly CanvasShape[], filename = 'canvas-images.zip'): Promise<void> {
+  const images = shapes.filter(shape => shape.type === 'image')
+  if (images.length === 0) throw new Error('Select at least one image layer')
+  const files: ZipFileInput[] = []
+  const names = new Map<string, number>()
+  for (const [index, shape] of images.entries()) {
+    const bounds = editor.getShapePageBounds(shape.id)
+    if (!bounds) continue
+    const asset = shape.props.assetId ? editor.getAsset(shape.props.assetId) : undefined
+    const visualWidth = Math.max(1, shape.props.w), visualHeight = Math.max(1, shape.props.h)
+    const scale = Math.min(4, Math.max(1, (asset?.props.w ?? visualWidth) / visualWidth, (asset?.props.h ?? visualHeight) / visualHeight))
+    const { url } = await editor.toImageDataUrl([shape], {
+      bounds: { x: bounds.minX, y: bounds.minY, w: bounds.w, h: bounds.h },
+      format: 'png', scale, background: false,
+    })
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`Could not encode selected image layer ${index + 1}`)
+    const data = new Uint8Array(await response.arrayBuffer())
+    const base = safeFileName(layerName(shape, index))
+    const occurrence = (names.get(base) ?? 0) + 1
+    names.set(base, occurrence)
+    const name = occurrence === 1 ? base : `${base}-${occurrence}`
+    files.push({ name: `${String(index + 1).padStart(2, '0')}-${name}.png`, data })
+  }
+  if (files.length === 0) throw new Error('Selected image bounds are unavailable')
+  const blob = createZipBlob(files)
+  const url = URL.createObjectURL(blob)
+  downloadBlobUrl(url, filename)
+  setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
 export async function exportSelectedImagesToPsd(editor: CanvasEditor, shapes: readonly CanvasShape[], filename = 'canvas-layers.psd'): Promise<void> {
