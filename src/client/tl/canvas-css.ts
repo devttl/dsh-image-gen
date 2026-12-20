@@ -31,7 +31,7 @@ export const CANVAS_CSS = String.raw`
 .dsh-ig-fabric-canvas .dsh-ig-fabric-shape-popover button[aria-checked=true]{background:#dbeafe;color:#1d4ed8}
 
 /* Top-left page and history toolbar */
-.dsh-ig-fabric-canvas .dsh-ig-fabric-topbar{position:absolute;z-index:30;top:14px;left:14px;display:flex;align-items:center;gap:2px;height:44px;max-width:calc(100% - 28px);overflow-x:auto;scrollbar-width:none;padding:0 6px;border:1px solid var(--ig-line,#e2e8f0);border-radius:12px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 10px rgba(15,23,42,.08)}.dsh-ig-fabric-canvas .dsh-ig-fabric-topbar::-webkit-scrollbar{display:none}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-topbar{position:absolute;z-index:30;top:14px;left:14px;display:flex;flex-wrap:wrap;align-items:center;gap:2px;width:max-content;max-width:calc(100% - 28px);min-height:44px;height:auto;overflow:visible;padding:5px 6px;border:1px solid var(--ig-line,#e2e8f0);border-radius:12px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 10px rgba(15,23,42,.08)}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer;transition:background .12s,color .12s}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn:hover{background:var(--ig-hover,#f1f5f9)}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-icon-btn:disabled{opacity:.35;cursor:default}
