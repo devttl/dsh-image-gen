@@ -1,5 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FC } from 'react'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Download, Eraser, Frame, Hand, Hexagon, ImagePlus, Images, Maximize, Menu, Minus, MoreHorizontal, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Scaling, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2, X } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Download, Eraser, Frame, Hand, Hexagon, ImagePlus, Images, Maximize, Menu, Minus, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Scaling, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2, X } from 'lucide-react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { blobToDataUrl } from '../browser-image-utils.js'
 import { readBooleanPreference, writeBooleanPreference } from '../ui-preferences.js'
@@ -202,7 +202,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
   const [eraseSessionActive, setEraseSessionActive] = useState(false)
   const [mainMenuOpen, setMainMenuOpen] = useState(false), [pageMenuOpen, setPageMenuOpen] = useState(false)
   const [renamingPageId, setRenamingPageId] = useState<string | null>(null), [renameDraft, setRenameDraft] = useState('')
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false), [zoomMenuOpen, setZoomMenuOpen] = useState(false), [shapeMenuOpen, setShapeMenuOpen] = useState(false)
+  const [zoomMenuOpen, setZoomMenuOpen] = useState(false), [shapeMenuOpen, setShapeMenuOpen] = useState(false)
   const [stylePanelCollapsed, setStylePanelCollapsed] = useState(() => readBooleanPreference(STYLE_PANEL_COLLAPSED_KEY) ?? false)
   const setStylePanelCollapsedPreference = (collapsed: boolean): void => {
     setStylePanelCollapsed(collapsed)
@@ -235,17 +235,17 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
   const zoomPercent = Math.round((editor?.getZoomLevel() ?? 1) * 100)
   const onError = useCallback((error: unknown) => { console.error('[dsh-image-gen] Fabric canvas error:', error); setCanvasError(lang === 'en' ? 'Canvas failed to load. Your saved canvas data was left untouched; retry by reopening this view.' : '画布加载失败，已保留原有数据；请重新打开此视图重试。') }, [lang])
   useEffect(() => {
-    if (!mainMenuOpen && !pageMenuOpen && !moreMenuOpen && !zoomMenuOpen && !shapeMenuOpen && !contextMenu) return
+    if (!mainMenuOpen && !pageMenuOpen && !zoomMenuOpen && !shapeMenuOpen && !contextMenu) return
     const closeMenus = (event: PointerEvent): void => {
       const target = event.target
       if (target instanceof Element && target.closest('.dsh-ig-fabric-context')) return
       setContextMenu(null)
       if (target instanceof Element && target.closest('.dsh-ig-fabric-menu-wrap, .dsh-ig-fabric-zoom, .dsh-ig-fabric-shape-wrap')) return
-      setMainMenuOpen(false); setPageMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false)
+      setMainMenuOpen(false); setPageMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false)
     }
     window.addEventListener('pointerdown', closeMenus)
     return () => window.removeEventListener('pointerdown', closeMenus)
-  }, [mainMenuOpen, pageMenuOpen, moreMenuOpen, zoomMenuOpen, shapeMenuOpen, contextMenu])
+  }, [mainMenuOpen, pageMenuOpen, zoomMenuOpen, shapeMenuOpen, contextMenu])
 
   useEffect(() => {
     const element = elementRef.current, host = hostRef.current
@@ -388,7 +388,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
   const toolbar = editor && <>
     <div className="dsh-ig-fabric-topbar" role="toolbar" aria-label={text('画布工具栏', 'Canvas toolbar')}>
       <div className="dsh-ig-fabric-menu-wrap">
-        <button type="button" className="dsh-ig-fabric-icon-btn" title={text('画布菜单', 'Canvas menu')} aria-label={text('画布菜单', 'Canvas menu')} aria-expanded={mainMenuOpen} onClick={() => { setMainMenuOpen(value => !value); setPageMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}><Menu size={18}/></button>
+        <button type="button" className="dsh-ig-fabric-icon-btn" title={text('画布菜单', 'Canvas menu')} aria-label={text('画布菜单', 'Canvas menu')} aria-expanded={mainMenuOpen} onClick={() => { setMainMenuOpen(value => !value); setPageMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}><Menu size={18}/></button>
         {mainMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-page-menu">
           <button type="button" onClick={() => { editor.addPage(); setMainMenuOpen(false) }}><Plus size={14}/>{text('新建页面', 'New page')}</button>
           {renamingPageId === currentPage?.id ? <div className="dsh-ig-fabric-rename-row"><input autoFocus value={renameDraft} onChange={event => setRenameDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') commitRenamePage(); if (event.key === 'Escape') { setRenamingPageId(null); setMainMenuOpen(false) } }} aria-label={text('页面名称', 'Page name')} /><button type="button" onClick={commitRenamePage} title={text('确认', 'Confirm')}><Check size={14}/></button><button type="button" onClick={() => { setRenamingPageId(null); setMainMenuOpen(false) }} title={text('取消', 'Cancel')}><X size={14}/></button></div> : <button type="button" onClick={renameCurrentPage}><Pencil size={14}/>{text('重命名当前页面', 'Rename current page')}</button>}
@@ -401,7 +401,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         </div>}
       </div>
       <div className="dsh-ig-fabric-menu-wrap">
-        <button type="button" className="dsh-ig-fabric-page-btn" title={text('画布页面', 'Canvas page')} aria-label={text('选择页面', 'Select page')} aria-expanded={pageMenuOpen} onClick={() => { setPageMenuOpen(value => !value); setMainMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}>
+        <button type="button" className="dsh-ig-fabric-page-btn" title={text('画布页面', 'Canvas page')} aria-label={text('选择页面', 'Select page')} aria-expanded={pageMenuOpen} onClick={() => { setPageMenuOpen(value => !value); setMainMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}>
           <span>{currentPage?.name || `${text('页面', 'Page')} 1`}</span><ChevronDown size={14}/>
         </button>
         {pageMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-page-menu">
@@ -420,18 +420,8 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
       <button type="button" className="dsh-ig-fabric-icon-btn" title={text('导出选中图片为 PSD', 'Export selected images as PSD')} aria-label={text('导出选中图片为 PSD', 'Export selected images as PSD')} disabled={!selected || psdExporting} onClick={() => void exportPsd()}><Download size={16}/></button>
       <button type="button" className="dsh-ig-fabric-icon-btn" title={text('导出选中图片为独立 PNG', 'Export selected images as individual PNGs')} aria-label={text('导出选中图片为独立 PNG', 'Export selected images as individual PNGs')} disabled={!selected || imagesExporting} onClick={() => void exportImagesZip()}><Images size={16}/></button>
       <button type="button" className="dsh-ig-fabric-icon-btn dsh-ig-fabric-auto-align" title={text('自动对齐（以最大图层为参考）', 'Auto align to largest layer')} aria-label={text('自动对齐', 'Auto align')} disabled={selectedShapes.length < 2} onClick={() => editor.autoAlignSelection()}><Scaling size={16}/></button>
-      <div className="dsh-ig-fabric-menu-wrap">
-        <button type="button" className="dsh-ig-fabric-icon-btn" title={text('更多', 'More')} aria-label={text('更多', 'More')} aria-expanded={moreMenuOpen} onClick={() => { setMoreMenuOpen(value => !value); setMainMenuOpen(false); setPageMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false) }}><MoreHorizontal size={17}/></button>
-        {moreMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-more-menu">
-          <button type="button" disabled={!selected} onClick={() => { editor.duplicateSelection(); setMoreMenuOpen(false) }}><Copy size={14}/>{text('复制选中项', 'Duplicate selection')}</button>
-           <button type="button" disabled={!selected || eraseSessionActive} onClick={() => { editor.deleteShapes(editor.getSelectedShapes().filter(shape => !shape.isLocked).map(shape => shape.id)); setMoreMenuOpen(false) }}><Trash2 size={14}/>{text('删除选中项', 'Delete selection')}</button>
-           <button type="button" disabled={!selected || psdExporting} onClick={() => { setMoreMenuOpen(false); void exportPsd() }}><Download size={14}/>{psdExporting ? text('正在导出 PSD…', 'Exporting PSD…') : text('导出选中图片为 PSD', 'Export selected images as PSD')}</button>
-           <button type="button" disabled={!selected || imagesExporting} onClick={() => { setMoreMenuOpen(false); void exportImagesZip() }}><Images size={14}/>{imagesExporting ? text('正在导出图片…', 'Exporting images…') : text('导出选中图片为独立 PNG', 'Export selected images as individual PNGs')}</button>
-          <div className="dsh-ig-fabric-popover-sep"/>
-          <button type="button" onClick={() => { editor.select(...editor.getCurrentPageShapes().filter(shape => !shape.isLocked).map(shape => shape.id)); setMoreMenuOpen(false) }}><MousePointer2 size={14}/>{text('全选', 'Select all')}</button>
-          <button type="button" onClick={() => { editor.selectNone(); setMoreMenuOpen(false) }}>{text('取消选择', 'Deselect')}</button>
-        </div>}
-      </div>
+      <button type="button" className="dsh-ig-fabric-icon-btn" title={text('全选', 'Select all')} aria-label={text('全选', 'Select all')} onClick={() => editor.select(...editor.getCurrentPageShapes().filter(shape => !shape.isLocked).map(shape => shape.id))}><MousePointer2 size={16}/></button>
+      <button type="button" className="dsh-ig-fabric-icon-btn" title={text('取消选择', 'Deselect')} aria-label={text('取消选择', 'Deselect')} disabled={!selected} onClick={() => editor.selectNone()}><X size={16}/></button>
     </div>
     {stylePanelCollapsed ? (
       <button type="button" className="dsh-ig-fabric-style-expand" title={text('展开样式面板', 'Expand style panel')} aria-label={text('展开样式面板', 'Expand style panel')} aria-expanded={false} onClick={() => setStylePanelCollapsedPreference(false)}>
@@ -482,14 +472,14 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
       <button type="button" title={text('添加图片', 'Add image')} aria-label={text('添加图片', 'Add image')} onClick={() => { setShapeMenuOpen(false); imageInputRef.current?.click() }}><ImagePlus size={18}/></button>
       <button type="button" title={text('画框', 'Frame')} aria-label={text('画框', 'Frame')} aria-pressed={editor.getCurrentToolId() === 'frame'} onClick={() => setTool('frame')}><Frame size={18}/></button>
       <div className="dsh-ig-fabric-shape-wrap">
-        <button type="button" title={text('更多工具', 'More tools')} aria-label={text('更多工具', 'More tools')} aria-expanded={shapeMenuOpen} onClick={() => { setShapeMenuOpen(value => !value); setMainMenuOpen(false); setPageMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false) }}><ChevronRight size={18}/></button>
+        <button type="button" title={text('更多工具', 'More tools')} aria-label={text('更多工具', 'More tools')} aria-expanded={shapeMenuOpen} onClick={() => { setShapeMenuOpen(value => !value); setMainMenuOpen(false); setPageMenuOpen(false); setZoomMenuOpen(false) }}><ChevronRight size={18}/></button>
         {shapeMenuOpen && <div className="dsh-ig-fabric-shape-popover" role="menu" aria-label={text('更多形状', 'More shapes')}>
           {SHAPE_TOOLS.map(([tool, Icon, zh, en]) => <button key={tool} type="button" role="menuitemradio" aria-checked={editor.getCurrentToolId() === tool} title={lang === 'en' ? en : zh} aria-label={lang === 'en' ? en : zh} onClick={() => setTool(tool)}><Icon size={19}/></button>)}
         </div>}
       </div>
     </div>
     <div className="dsh-ig-fabric-zoom">
-      <button type="button" className="dsh-ig-fabric-zoom-btn" title={text('缩放', 'Zoom')} aria-label={text('缩放', 'Zoom')} aria-expanded={zoomMenuOpen} onClick={() => { setZoomMenuOpen(value => !value); setMainMenuOpen(false); setPageMenuOpen(false); setMoreMenuOpen(false); setShapeMenuOpen(false) }}><span>{zoomPercent}%</span><ChevronRight size={14}/></button>
+      <button type="button" className="dsh-ig-fabric-zoom-btn" title={text('缩放', 'Zoom')} aria-label={text('缩放', 'Zoom')} aria-expanded={zoomMenuOpen} onClick={() => { setZoomMenuOpen(value => !value); setMainMenuOpen(false); setPageMenuOpen(false); setShapeMenuOpen(false) }}><span>{zoomPercent}%</span><ChevronRight size={14}/></button>
       {zoomMenuOpen && <div className="dsh-ig-fabric-popover dsh-ig-fabric-zoom-menu">
         <button type="button" onClick={() => { editor.zoomBy(1.25); setZoomMenuOpen(false) }}><Plus size={14}/>{text('放大', 'Zoom in')}</button>
         <button type="button" onClick={() => { editor.zoomBy(0.8); setZoomMenuOpen(false) }}><Minus size={14}/>{text('缩小', 'Zoom out')}</button>
@@ -519,7 +509,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
       if (editor.getCurrentToolId() !== 'select') editor.complete()
       if (hit && !editor.getSelectedShapeIds().includes(hit)) editor.select(hit)
       else if (!hit) editor.selectNone()
-      setMainMenuOpen(false); setPageMenuOpen(false); setMoreMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false)
+      setMainMenuOpen(false); setPageMenuOpen(false); setZoomMenuOpen(false); setShapeMenuOpen(false)
       setContextMenu({ x: event.clientX - rect.left, y: event.clientY - rect.top, scene: { x: scene.x, y: scene.y } })
     }}><canvas ref={elementRef}/></div>
     <input ref={imageInputRef} type="file" accept="image/*" multiple hidden onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void handleImageFiles(files) }} />
