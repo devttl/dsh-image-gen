@@ -1,5 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FC } from 'react'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Download, Eraser, Frame, Hand, Hexagon, ImagePlus, Images, Maximize, Menu, Minus, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Scaling, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2, X } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Eraser, Frame, Hand, Hexagon, ImagePlus, Maximize, Menu, Minus, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2, X } from 'lucide-react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { blobToDataUrl } from '../browser-image-utils.js'
 import { readBooleanPreference, writeBooleanPreference } from '../ui-preferences.js'
@@ -11,7 +11,6 @@ import { clearTlLandings, getTlLandingGeneration, registerTlLandingConsumer, typ
 import { GALLERY_IMAGE_MIME, readGalleryImageDrop } from './gallery-image-transfer.js'
 import { CanvasEraseInFront, CanvasEraseTargetContext, notifyCanvasEraseClear, type CanvasEraseTarget } from './canvas-erase.js'
 import { CanvasEditor, CanvasEditorProvider, createShapeId, type CanvasAsset, type CanvasImageShape, type CanvasShape } from './fabric-editor.js'
-import { exportSelectedImagesAsPngZip, exportSelectedImagesToPsd } from './psd-export.js'
 
 const MAX_DISPLAY_SIDE = 380
 const GRID_GAP = 40
@@ -209,8 +208,6 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
     writeBooleanPreference(STYLE_PANEL_COLLAPSED_KEY, collapsed)
   }
   const [contextMenu, setContextMenu] = useState<MenuAnchor | null>(null)
-  const [psdExporting, setPsdExporting] = useState(false)
-  const [imagesExporting, setImagesExporting] = useState(false)
   const [notice, setNotice] = useState('')
   useEffect(() => {
     if (!notice) return
@@ -319,40 +316,6 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
     beginRenamePage()
   }
   const applyStyle = (style: string, value: unknown): void => { editor?.applyStyle(style, value) }
-  const exportPsd = async (): Promise<void> => {
-    if (!editor || psdExporting) return
-    const selectedImages = editor.getSelectedShapes().filter(shape => shape.type === 'image')
-    if (selectedImages.length === 0) {
-      setNotice(text('请先选择图片图层', 'Select at least one image layer'))
-      return
-    }
-    setPsdExporting(true)
-    try {
-      await exportSelectedImagesToPsd(editor, selectedImages, `dsh-canvas-${Date.now()}.psd`)
-      setNotice(text(`已导出 ${selectedImages.length} 个 PSD 图层`, `Exported ${selectedImages.length} PSD layers`))
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : text('PSD 导出失败', 'PSD export failed'))
-    } finally {
-      setPsdExporting(false)
-    }
-  }
-  const exportImagesZip = async (): Promise<void> => {
-    if (!editor || imagesExporting) return
-    const selectedImages = editor.getSelectedShapes().filter(shape => shape.type === 'image')
-    if (selectedImages.length === 0) {
-      setNotice(text('请先选择图片图层', 'Select at least one image layer'))
-      return
-    }
-    setImagesExporting(true)
-    try {
-      await exportSelectedImagesAsPngZip(editor, selectedImages, `dsh-canvas-images-${Date.now()}.zip`)
-      setNotice(text(`已导出 ${selectedImages.length} 张独立 PNG`, `Exported ${selectedImages.length} individual PNGs`))
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : text('图片导出失败', 'Image export failed'))
-    } finally {
-      setImagesExporting(false)
-    }
-  }
   const handleImageFiles = async (files: File[]): Promise<void> => {
     const current = editorRef.current ?? editor
     const imageFiles = files.filter(file => file.type.startsWith('image/'))
@@ -396,8 +359,6 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
           <div className="dsh-ig-fabric-popover-sep"/>
           <button type="button" onClick={() => { editor.zoomToFit(); setMainMenuOpen(false) }}><Maximize size={14}/>{text('适合内容', 'Fit content')}</button>
           <button type="button" onClick={() => { editor.setZoom(1); setMainMenuOpen(false) }}><span style={{ width: 14, textAlign: 'center', fontSize: 10, fontWeight: 700 }}>1:1</span>{text('重置缩放', 'Reset zoom')}</button>
-          <button type="button" onClick={() => { editor.select(...editor.getCurrentPageShapes().filter(shape => !shape.isLocked).map(shape => shape.id)); setMainMenuOpen(false) }}><MousePointer2 size={14}/>{text('全选', 'Select all')}</button>
-          <button type="button" onClick={() => { editor.selectNone(); setMainMenuOpen(false) }}>{text('取消选择', 'Deselect')}</button>
         </div>}
       </div>
       <div className="dsh-ig-fabric-menu-wrap">
@@ -417,11 +378,6 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
       <button type="button" className="dsh-ig-fabric-icon-btn" title={text('重做', 'Redo')} aria-label={text('重做', 'Redo')} disabled={!editor.canRedo()} onClick={() => editor.redo()}><Redo2 size={16}/></button>
       <button type="button" className="dsh-ig-fabric-icon-btn" title={text('删除选中项', 'Delete selection')} aria-label={text('删除选中项', 'Delete selection')} disabled={!selected || eraseSessionActive} onClick={() => editor.deleteShapes(editor.getSelectedShapes().filter(shape => !shape.isLocked).map(shape => shape.id))}><Trash2 size={16}/></button>
       <button type="button" className="dsh-ig-fabric-icon-btn" title={text('复制选中项', 'Duplicate selection')} aria-label={text('复制选中项', 'Duplicate selection')} disabled={!selected} onClick={() => editor.duplicateSelection()}><Copy size={16}/></button>
-      <button type="button" className="dsh-ig-fabric-icon-btn" title={text('导出选中图片为 PSD', 'Export selected images as PSD')} aria-label={text('导出选中图片为 PSD', 'Export selected images as PSD')} disabled={!selected || psdExporting} onClick={() => void exportPsd()}><Download size={16}/></button>
-      <button type="button" className="dsh-ig-fabric-icon-btn" title={text('导出选中图片为独立 PNG', 'Export selected images as individual PNGs')} aria-label={text('导出选中图片为独立 PNG', 'Export selected images as individual PNGs')} disabled={!selected || imagesExporting} onClick={() => void exportImagesZip()}><Images size={16}/></button>
-      <button type="button" className="dsh-ig-fabric-icon-btn dsh-ig-fabric-auto-align" title={text('自动对齐（以最大图层为参考）', 'Auto align to largest layer')} aria-label={text('自动对齐', 'Auto align')} disabled={selectedShapes.length < 2} onClick={() => editor.autoAlignSelection()}><Scaling size={16}/></button>
-      <button type="button" className="dsh-ig-fabric-icon-btn" title={text('全选', 'Select all')} aria-label={text('全选', 'Select all')} onClick={() => editor.select(...editor.getCurrentPageShapes().filter(shape => !shape.isLocked).map(shape => shape.id))}><MousePointer2 size={16}/></button>
-      <button type="button" className="dsh-ig-fabric-icon-btn" title={text('取消选择', 'Deselect')} aria-label={text('取消选择', 'Deselect')} disabled={!selected} onClick={() => editor.selectNone()}><X size={16}/></button>
     </div>
     {stylePanelCollapsed ? (
       <button type="button" className="dsh-ig-fabric-style-expand" title={text('展开样式面板', 'Expand style panel')} aria-label={text('展开样式面板', 'Expand style panel')} aria-expanded={false} onClick={() => setStylePanelCollapsedPreference(false)}>
@@ -462,7 +418,6 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         <div className="dsh-ig-fabric-align-divider"/>
         <button type="button" title={text('同宽（对齐参考层）', 'Match width')} aria-label={text('同宽', 'Match width')} onClick={() => editor.matchSelectionSize('width')}><StretchHorizontal size={16}/></button>
         <button type="button" title={text('同高（对齐参考层）', 'Match height')} aria-label={text('同高', 'Match height')} onClick={() => editor.matchSelectionSize('height')}><StretchVertical size={16}/></button>
-        <button type="button" className="dsh-ig-fabric-align-fit" title={text('自动对齐（以最大图层为参考）', 'Auto align to largest layer')} aria-label={text('自动对齐', 'Auto align')} onClick={() => editor.autoAlignSelection()}><Scaling size={16}/></button>
       </div>
     )}
     <div className="dsh-ig-fabric-rail" role="toolbar" aria-label={text('画布工具', 'Canvas tools')}>
