@@ -1,6 +1,6 @@
-export const IMAGE_GENERATION_PACKAGE = 'dsh-image-gen'
-export const IMAGE_GENERATION_VERSION = '0.13.0'
-export const IMAGE_GENERATION_NPM_URL = `https://registry.npmjs.org/${IMAGE_GENERATION_PACKAGE}/latest`
+export const IMAGE_GENERATION_PACKAGE = '@devttl/dsh-image-gen'
+export const IMAGE_GENERATION_VERSION = '0.0.1'
+export const IMAGE_GENERATION_NPM_URL = `https://registry.npmjs.org/${encodeURIComponent(IMAGE_GENERATION_PACKAGE)}/latest`
 
 export type VersionCheckState =
   | { status: 'idle' | 'checking'; current: string; latest?: string; checkedAt?: number; error?: string }

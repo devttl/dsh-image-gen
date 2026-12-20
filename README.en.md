@@ -13,8 +13,8 @@
 <p><b>Batch generation from one message · Animated GIFs · A canvas the AI can actually read · Agent-picked prompts from 500+ examples · Subscription sign-in, no API key</b></p>
 
 <p>
-  <a href="https://www.npmjs.com/package/dsh-image-gen"><img src="https://img.shields.io/npm/v/dsh-image-gen?style=flat-square&color=4f6ef7" alt="npm version" /></a>
-  <a href="https://www.npmjs.com/package/dsh-image-gen"><img src="https://img.shields.io/npm/dm/dsh-image-gen?style=flat-square&color=10b981" alt="npm downloads" /></a>
+  <a href="https://www.npmjs.com/package/@devttl/dsh-image-gen"><img src="https://img.shields.io/npm/v/%40devttl%2Fdsh-image-gen?style=flat-square&color=4f6ef7" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/@devttl/dsh-image-gen"><img src="https://img.shields.io/npm/dm/%40devttl%2Fdsh-image-gen?style=flat-square&color=10b981" alt="npm downloads" /></a>
   <a href="https://dshmarket.com/categories/workflow/"><img src="https://img.shields.io/badge/DSH%20Market-Workflow%20downloads%20%232-A45023?style=flat-square" alt="DSH Market Workflow category download rank #2" /></a>
   <a href="https://github.com/devttl/dsh-image-gen/stargazers"><img src="https://img.shields.io/github/stars/devttl/dsh-image-gen?style=flat-square" alt="GitHub stars" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-f5c542?style=flat-square" alt="License: Apache-2.0" /></a>
@@ -53,7 +53,7 @@
 Supports: Gemini · OpenAI / Compatible · Seedream · DashScope · Grok Imagine · GLM-Image · Local ComfyUI
 
 ```bash
-pnpm dsh plugin --profile web add dsh-image-gen@latest
+pnpm dsh plugin --profile web add @devttl/dsh-image-gen@latest
 ```
 
 > See [Releases](https://github.com/devttl/dsh-image-gen/releases) for what changed in each version.
@@ -96,18 +96,18 @@ Requirements: DeepSeek Harness stable version, Node.js `^22.19.0` or `>= 24.0.0`
 Run this command from your DeepSeek Harness project root:
 
 ```bash
-pnpm dsh plugin --profile web add dsh-image-gen@latest
+pnpm dsh plugin --profile web add @devttl/dsh-image-gen@latest
 ```
 
 > 💬 **Power-user tip:** You can also send this directly to the Agent in a DSH chat:<br />
-> `Install the image generation plugin by running this command in the terminal: pnpm dsh plugin --profile web add dsh-image-gen@latest`
+> `Install the image generation plugin by running this command in the terminal: pnpm dsh plugin --profile web add @devttl/dsh-image-gen@latest`
 
 <details>
 <summary><strong>Alternative installation methods (global / GitHub / local development)</strong></summary>
 
 ```bash
 # If dsh is installed globally:
-dsh plugin --profile web add dsh-image-gen@latest
+dsh plugin --profile web add @devttl/dsh-image-gen@latest
 
 # Install the latest source directly from GitHub:
 pnpm dsh plugin --profile web add git+https://github.com/devttl/dsh-image-gen.git
@@ -478,7 +478,7 @@ Workarounds:
 <summary><strong>How do I upgrade?</strong></summary>
 
 ```bash
-pnpm dsh plugin --profile web add dsh-image-gen@latest
+pnpm dsh plugin --profile web add @devttl/dsh-image-gen@latest
 ```
 
 Restart the corresponding DSH Profile after upgrading.

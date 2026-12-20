@@ -13,8 +13,8 @@
 <p><b>对话批量生图 · GIF 动图 · 看得懂草图的 AI 画布 · Agent 自动套用 500+ Prompt 灵感 · 订阅账号免 Key</b></p>
 
 <p>
-  <a href="https://www.npmjs.com/package/dsh-image-gen"><img src="https://img.shields.io/npm/v/dsh-image-gen?style=flat-square&color=4f6ef7" alt="npm version" /></a>
-  <a href="https://www.npmjs.com/package/dsh-image-gen"><img src="https://img.shields.io/npm/dm/dsh-image-gen?style=flat-square&color=10b981" alt="npm downloads" /></a>
+  <a href="https://www.npmjs.com/package/@devttl/dsh-image-gen"><img src="https://img.shields.io/npm/v/%40devttl%2Fdsh-image-gen?style=flat-square&color=4f6ef7" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/@devttl/dsh-image-gen"><img src="https://img.shields.io/npm/dm/%40devttl%2Fdsh-image-gen?style=flat-square&color=10b981" alt="npm downloads" /></a>
   <a href="https://dshmarket.com/categories/workflow/"><img src="https://img.shields.io/badge/DSH%20Market-Workflow%20%E4%B8%8B%E8%BD%BD%E6%A6%9C%20%232-A45023?style=flat-square" alt="DSH Market Workflow 分类下载榜第 2 名" /></a>
   <a href="https://github.com/devttl/dsh-image-gen/stargazers"><img src="https://img.shields.io/github/stars/devttl/dsh-image-gen?style=flat-square" alt="GitHub stars" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-f5c542?style=flat-square" alt="License: Apache-2.0" /></a>
@@ -53,7 +53,7 @@
 支持：Gemini · OpenAI / Compatible · Seedream · DashScope · Grok Imagine · GLM-Image · 本地 ComfyUI
 
 ```bash
-pnpm dsh plugin --profile web add dsh-image-gen@latest
+pnpm dsh plugin --profile web add @devttl/dsh-image-gen@latest
 ```
 
 > 每个版本的更新内容见 [Releases](https://github.com/devttl/dsh-image-gen/releases)。
@@ -96,18 +96,18 @@ pnpm dsh plugin --profile web add dsh-image-gen@latest
 在你的 DeepSeek Harness 项目根目录下运行：
 
 ```bash
-pnpm dsh plugin --profile web add dsh-image-gen@latest
+pnpm dsh plugin --profile web add @devttl/dsh-image-gen@latest
 ```
 
 > 💬 **极客提示**：你也可以直接把这句话发送给 DSH 对话中的 Agent：<br />
-> `帮我安装生图插件，在终端执行：pnpm dsh plugin --profile web add dsh-image-gen@latest`
+> `帮我安装生图插件，在终端执行：pnpm dsh plugin --profile web add @devttl/dsh-image-gen@latest`
 
 <details>
 <summary><strong>其他安装方式（全局 / GitHub 直装 / 本地调试）</strong></summary>
 
 ```bash
 # 若已将 dsh 安装为系统全局命令：
-dsh plugin --profile web add dsh-image-gen@latest
+dsh plugin --profile web add @devttl/dsh-image-gen@latest
 
 # 从 GitHub 仓库直接安装最新代码：
 pnpm dsh plugin --profile web add git+https://github.com/devttl/dsh-image-gen.git
@@ -478,7 +478,7 @@ dsh --profile web --dump-config
 <summary><strong>如何升级？</strong></summary>
 
 ```bash
-pnpm dsh plugin --profile web add dsh-image-gen@latest
+pnpm dsh plugin --profile web add @devttl/dsh-image-gen@latest
 ```
 
 升级后重启对应的 DSH Profile。
