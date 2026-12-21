@@ -23,6 +23,12 @@ vi.mock('../src/client/browser-image-utils.js', () => ({ blobToDataUrl: async ()
 const item = { id: 'g-123', prompt: 'a cat', provider: 'google' as const, model: 'gemini', createdAt: 1,
   attachment: { attachmentId: 'sha256:cat', mediaType: 'image/png' as const, bytes: 3, width: 32, height: 24 } }
 const stops: Array<() => void> = []
+function elements(node: unknown): any[] {
+  if (Array.isArray(node)) return node.flatMap(elements)
+  if (node === null || typeof node !== 'object' || !('props' in node)) return []
+  const element = node as { props: { children?: unknown } }
+  return [element, ...elements(element.props.children)]
+}
 beforeEach(() => {
   vi.mocked(fetchAttachmentBlob).mockReset().mockResolvedValue(new Blob(['png'], { type: 'image/png' }))
   vi.mocked(useRef).mockReset().mockImplementation((current?: unknown) => ({ current }))
@@ -117,9 +123,10 @@ describe('history canvas action wiring', () => {
   })
 
   it.each([false, true])('only disables cold gallery dragging in manage mode (%s)', isManageMode => {
-    const card: any = (GalleryCard as any)({ item, index: 0, lang: 'zh', isManageMode, isSelected: false, t: (key: string) => key,
+    const jpegItem = { ...item, attachment: { ...item.attachment, mediaType: 'image/jpeg' as const } }
+    const card: any = (GalleryCard as any)({ item: jpegItem, index: 0, lang: 'zh', isManageMode, isSelected: false, t: (key: string) => key,
       actions: { click: vi.fn(), toggleSelect: vi.fn(), requestDelete: vi.fn(), preview: vi.fn(), toast: vi.fn() } })
-    const image = card.props.children[0].props.children.find((child: any) => child?.type === 'img')
+    const image = elements(card).find(child => child.type === 'img')
     expect(image.props.draggable).toBe(!isManageMode)
     expect(fetchAttachmentBlob).not.toHaveBeenCalled()
   })

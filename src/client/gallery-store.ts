@@ -418,7 +418,10 @@ export async function deleteGalleryItem(id: string): Promise<void> {
     }
     tx.onerror = () => reject(tx.error)
   })
-  void deleteGalleryThumbs([id, ...attachmentIds])
+  // The thumbnail store is disposable, but make the delete operation's
+  // completion observable to callers so the cache cannot briefly resurrect a
+  // removed gallery item while its old thumb is still pending deletion.
+  await deleteGalleryThumbs([id, ...attachmentIds])
   notifyListeners()
 }
 

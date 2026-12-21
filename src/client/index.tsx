@@ -4,7 +4,8 @@ import { useCallback, useEffect, useId, useState, useRef, type ChangeEvent, type
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { fetchSettingsHealth, settingsState, type SettingsScopeSnapshot, type SettingsState } from './settings-state.js'
-import { fetchLatestVersion, IMAGE_GENERATION_VERSION, makeVersionState, versionCheckError, type VersionCheckState } from './version-check.js'
+import { entryVisibility, type EntryVisibilityKey, type EntryVisibilitySettings, type EntryVisibilitySnapshot } from './entry-visibility.js'
+import { fetchLatestVersion, hasVersionUpdate, IMAGE_GENERATION_PACKAGE, IMAGE_GENERATION_VERSION, makeVersionState, versionCheckError, type VersionCheckState } from './version-check.js'
 import type { SettingsHealth } from '../shared.js'
 export type { SettingsScopeSnapshot } from './settings-state.js'
 export interface SettingsScope<T> {
@@ -77,7 +78,7 @@ import { writeSetting } from './settings-write.js'
 import { parseProxyEndpoint, type ProviderProxyMode, type ProviderProxySettings } from '../proxy-settings.js'
 import { StudioShortcutButton, type SidebarRightFace } from './studio-shortcut.js'
 import { createImageGenerationActivity, registerImageGenerationActivity, type SessionPanelActivities } from './session-activity.js'
-import { Image as ImageIcon } from 'lucide-react'
+import { ArrowLeft, Image as ImageIcon, KeyRound, Settings2, SlidersHorizontal, Sparkles } from 'lucide-react'
 
 /** Build timestamp injected by tsdown at bundle time. */
 declare const __CANVAS_BUILD_TS__: string
@@ -143,6 +144,26 @@ interface ImageSettings {
   workspaceFolder?: string
   showProviderPill?: boolean
 }
+function registerVisibleSlot(
+  owner: Context,
+  slot: string,
+  options: Record<string, unknown>,
+  component: unknown,
+  enabled: (value: EntryVisibilitySnapshot) => boolean,
+  scope: EntryVisibilitySettings,
+  name: string,
+): () => void {
+  const register = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
+  let unregister: (() => void) | undefined
+  const sync = (): void => {
+    const visible = enabled(scope.getSnapshot())
+    if (visible && !unregister) unregister = register({ name: slot, ...options }, component)
+    else if (!visible && unregister) { unregister(); unregister = undefined }
+  }
+  const stop = scope.subscribe(sync)
+  sync()
+  return () => { stop(); unregister?.(); unregister = undefined }
+}
 interface CredentialInfo { configured?: boolean; source?: string; writable?: boolean }
 interface CredentialResult { ok: boolean; value?: Readonly<Record<string, CredentialInfo>> }
 interface CredentialMutationResult { ok: boolean; error?: { message?: string } }
@@ -172,6 +193,7 @@ interface SettingsFace {
   credentialsAvailable: () => boolean
   locale?: LocaleService | undefined
   credentialEvents?: CredentialEvents | undefined
+  onBack?: (() => void) | undefined
 }
 type SettingsCardProps = PropsRuntime<'settings.plugins.tab'> & InjectFace<SettingsFace>
 type SlotInject = (key: string, factory: () => () => void) => void
@@ -379,21 +401,20 @@ export function apply(ctx: Context): void {
   // a host without that slot never mounts it.
   const injectSettingsItem = (owner: Context): void => {
     const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
-    const injectSettingsFace = (): SettingsFace => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale, credentialEvents })
-    // The version check belongs below the included component list on the
-    // bundle detail page, so use the detail section seat instead of the bundle
-    // config seat (which renders above that list).
-    ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('plugins.detail.section', () => ownerRegister({
-      name: 'plugins.detail.section',
-      id: 'dsh-image-gen-version',
-      order: 100,
-      label: () => '版本检查',
-    }, PluginBundleVersionCard))
+    const injectSettingsFace = (): SettingsFace => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale, credentialEvents, onBack: openPluginDetail })
     ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('settings.plugin.item', () => ownerRegister({
       name: 'settings.plugin.item',
       key: IMAGE_GENERATION_NAMESPACE,
       inject: injectSettingsFace,
     }, ImageGenerationSettingsCard))
+  }
+  const injectBundleUpdateNotice = (owner: Context): void => {
+    const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
+    ;(owner.slots.inject as SlotInject)('plugins.bundle.config', () => ownerRegister({
+      name: 'plugins.bundle.config',
+      key: IMAGE_GENERATION_PACKAGE,
+      inject: (): PluginBundleUpdateNoticeFace => locale ? { locale } : {},
+    }, PluginBundleUpdateNotice))
   }
   // Composer shortcut (DSH slot 'conversation.input.right', rendered right
   // before the model select): an icon that opens or closes the right-sidebar
@@ -403,7 +424,7 @@ export function apply(ctx: Context): void {
     const sidebarRight = owner.get('sidebarRight') as SidebarRightFace | undefined
     if (sidebarRight === undefined) return
     const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
-    ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('conversation.input.right', () => ownerRegister({
+    ;(owner.slots.inject as SlotInject)('conversation.input.right', () => ownerRegister({
       name: 'conversation.input.right',
       id: 'image-studio',
       // After the provider pill (order 10), so the icon is next to the model select.
@@ -418,7 +439,7 @@ export function apply(ctx: Context): void {
   // without leaving the chat. Writes the same 'provider' field as the card.
   const injectComposerPill = (owner: Context): void => {
     const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
-    ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('conversation.input.right', () => ownerRegister({
+    ;(owner.slots.inject as SlotInject)('conversation.input.right', () => ownerRegister({
       name: 'conversation.input.right',
       id: 'image-provider',
       order: 10,
@@ -454,9 +475,10 @@ export function apply(ctx: Context): void {
   ;(ctx.slots.inject as SlotInject)('main', () => register({
     name: 'main',
     key: 'image-gen-settings',
-    inject: () => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale, credentialEvents }),
+    inject: () => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale, credentialEvents, onBack: openPluginDetail }),
   }, ImageGenerationSettingsCard))
   injectSettingsItem(ctx)
+  injectBundleUpdateNotice(ctx)
   injectComposerPill(ctx)
   // Preview cores can expose the credentials service after this plugin loads:
   // adopt it late and refresh every mounted card through the shared events.
@@ -490,27 +512,25 @@ export function apply(ctx: Context): void {
   // 3. Native conversation view tabs (DSH official slot: 'conversation.view').
   // Each image surface is a first-class chat tab; the view's own tab bar is
   // hidden here because the host now renders these four entries at the top.
-  const conversationViews: Array<{ id: string; zh: string; en: string; defaultTab: Exclude<GalleryViewTabProps['defaultTab'], undefined>; order: number }> = [
-    { id: 'gallery', zh: '图库', en: 'Gallery', defaultTab: 'gallery', order: 20 },
-    { id: 'studio', zh: '工作台', en: 'Studio', defaultTab: 'studio', order: 21 },
-    { id: 'inspiration', zh: '灵感', en: 'Inspiration', defaultTab: 'inspiration', order: 22 },
-    { id: 'favorites', zh: '收藏', en: 'Favorites', defaultTab: 'favorites', order: 23 },
+  const conversationViews: Array<{ id: string; zh: string; en: string; defaultTab: Exclude<GalleryViewTabProps['defaultTab'], undefined>; order: number; visibility: EntryVisibilityKey }> = [
+    { id: 'gallery', zh: '图库', en: 'Gallery', defaultTab: 'gallery', order: 20, visibility: 'showConversationGallery' },
+    { id: 'studio', zh: '工作台', en: 'Studio', defaultTab: 'studio', order: 21, visibility: 'showConversationStudio' },
+    { id: 'inspiration', zh: '灵感', en: 'Inspiration', defaultTab: 'inspiration', order: 22, visibility: 'showConversationInspiration' },
+    { id: 'favorites', zh: '收藏', en: 'Favorites', defaultTab: 'favorites', order: 23, visibility: 'showConversationFavorites' },
   ]
   for (const view of conversationViews) {
-    ;(ctx.slots.inject as SlotInject)('conversation.view', () => register({
-      name: 'conversation.view',
+    ;(ctx.slots.inject as SlotInject)('conversation.view', () => registerVisibleSlot(ctx, 'conversation.view', {
       id: view.id,
       order: view.order,
       label: () => locale?.getSnapshot?.()?.active?.startsWith('en') ? view.en : view.zh,
       inject: (): GalleryViewTabProps => ({ locale, credentialEvents, onOpenSettings: openPluginSettings, onOpenPluginDetail: openPluginDetail, defaultTab: view.defaultTab, tabScope: 'conversation', showTabBar: false, rememberTab: false }),
-    }, GalleryViewTab))
+    }, GalleryViewTab, value => value[view.visibility], entryVisibility, `dsh-image-gen: conversation view ${view.id}`))
   }
 
   // 4. Global left-sidebar panel (DSH `main` + `sidebar.panellist`). Both
   // injections are deferred seats: hosts without the global sidebar never call
   // the factories, so older hosts keep only the conversation-view entry above.
-  ;(ctx.slots.inject as SlotInject)('main', () => register({
-    name: 'main',
+  ;(ctx.slots.inject as SlotInject)('main', () => registerVisibleSlot(ctx, 'main', {
     key: 'image-gen',
     inject: (): GalleryViewTabProps => ({
       locale,
@@ -521,16 +541,15 @@ export function apply(ctx: Context): void {
       defaultTab: 'gallery',
       tabScope: 'sidebar',
     }),
-  }, GalleryViewTab))
-  ;(ctx.slots.inject as SlotInject)('sidebar.panellist', () => register({
-    name: 'sidebar.panellist',
+  }, GalleryViewTab, value => value.showGallerySidebar, entryVisibility, 'dsh-image-gen: gallery sidebar panel'))
+  ;(ctx.slots.inject as SlotInject)('sidebar.panellist', () => registerVisibleSlot(ctx, 'sidebar.panellist', {
     id: 'image-gen',
     order: 15,
     label: () => {
       const active = locale?.getSnapshot?.()?.active
       return active?.startsWith('en') ? 'Images' : '画廊'
     },
-  }, ImageGenSidebarIcon))
+  }, ImageGenSidebarIcon, value => value.showGallerySidebar, entryVisibility, 'dsh-image-gen: gallery sidebar icon'))
 
   // 5. Right-sidebar studio tab (DSH 0.1.5 official `sidebar.right.pane.tab`
   // seat): the native conversation keeps the main column while the workbench -
@@ -551,51 +570,75 @@ export function apply(ctx: Context): void {
       // Stage one - the page type. The guide entry is the only one registered
       // (the shipped guide declares none), so `defaultSeed` lands every new
       // sidebar straight onto the studio tab.
-      owner.effect(() => sidebarTabs.register({
-        id: SIDEBAR_STUDIO_TAB_ID,
-        kind: SIDEBAR_STUDIO_TAB_KIND,
-        priority: 'extension',
-        title: () => sidebarTitle(),
-        guide: [{ order: 100, title: () => sidebarTitle() }],
-      }), 'dsh-image-gen: sidebar studio tab type')
-      // Stage two - the body, keyed by the definition id.
       const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
-      ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('sidebar.right.pane.tab', () => ownerRegister({
-        name: 'sidebar.right.pane.tab',
-        key: SIDEBAR_STUDIO_TAB_ID,
-        inject: (): GalleryViewTabProps => ({
-          locale,
-          credentialEvents,
-          onOpenSettings: openPluginSettings,
-          onOpenPluginDetail: openPluginDetail,
-          inSidebar: true,
-          defaultTab: 'studio',
-          initialCanvasSurface: 'infinite',
-          tabScope: 'conversation',
-        }),
-      }, GalleryViewTab))
+      let unregisterTab: (() => void) | undefined
+      let unregisterBody: (() => void) | undefined
+      const sync = (): void => {
+        const visible = entryVisibility.getSnapshot().showRightSidebarStudio
+        if (visible && !unregisterTab) {
+          unregisterTab = sidebarTabs.register({
+            id: SIDEBAR_STUDIO_TAB_ID,
+            kind: SIDEBAR_STUDIO_TAB_KIND,
+            priority: 'extension',
+            title: () => sidebarTitle(),
+            guide: [{ order: 100, title: () => sidebarTitle() }],
+          })
+          unregisterBody = ownerRegister({
+            name: 'sidebar.right.pane.tab',
+            key: SIDEBAR_STUDIO_TAB_ID,
+            inject: (): GalleryViewTabProps => ({
+              locale,
+              credentialEvents,
+              onOpenSettings: openPluginSettings,
+              onOpenPluginDetail: openPluginDetail,
+              inSidebar: true,
+              defaultTab: 'studio',
+              initialCanvasSurface: 'infinite',
+              tabScope: 'conversation',
+            }),
+          }, GalleryViewTab)
+        } else if (!visible) {
+          unregisterBody?.(); unregisterBody = undefined
+          unregisterTab?.(); unregisterTab = undefined
+        }
+      }
+      const unsubscribe = entryVisibility.subscribe(sync)
+      sync()
+      owner.effect(() => () => {
+        unsubscribe()
+        unregisterBody?.(); unregisterTab?.()
+        unregisterBody = undefined; unregisterTab = undefined
+      }, 'dsh-image-gen: sidebar studio visibility')
     },
   )
 }
 
-/** Minimal configuration entry for the bundle detail page. It does not rely on
- * the legacy settings face, so the version/update UI remains visible on hosts
- * that only provide the keyed bundle slot. */
-function PluginBundleVersionCard() {
+interface PluginBundleUpdateNoticeProps {
+  view: 'summary' | 'page'
+  locale?: LocaleService
+}
+type PluginBundleUpdateNoticeFace = Pick<PluginBundleUpdateNoticeProps, 'locale'>
+
+function PluginBundleUpdateNotice({ view, locale }: PluginBundleUpdateNoticeProps) {
   const [state, setState] = useState<VersionCheckState>({ status: 'idle', current: IMAGE_GENERATION_VERSION })
-  const check = useCallback(() => {
-    setState(current => ({ ...current, status: 'checking' }))
-    void fetchLatestVersion().then(latest => setState(makeVersionState(latest))).catch(error => setState(versionCheckError(error)))
-  }, [])
-  useEffect(() => { check() }, [check])
-  return <div className="dsh-ig-version-card" role="status">
-    <div>
-      <span className="dsh-ig-label">版本</span>
-      <span className="dsh-ig-hint">当前版本：v{IMAGE_GENERATION_VERSION}</span>
-      {state.status === 'ready' ? <span className={`dsh-ig-status${state.updateAvailable ? ' dsh-ig-status-warning' : ''}`}>{state.updateAvailable ? `发现新版本：v${state.latest}` : '已是最新版本'}</span> : null}
-      {state.status === 'error' ? <span className="dsh-ig-status dsh-ig-status-error">版本检查失败：{state.error}</span> : null}
-    </div>
-    <button type="button" className="dsh-ig-btn-secondary" onClick={check} disabled={state.status === 'checking'}>{state.status === 'checking' ? '检查中…' : '重新检查'}</button>
+  const [english, setEnglish] = useState(() => locale?.getSnapshot().active?.startsWith('en') ?? false)
+  useEffect(() => {
+    if (!locale) return
+    const updateLanguage = (): void => setEnglish(locale.getSnapshot().active?.startsWith('en') ?? false)
+    updateLanguage()
+    return locale.subscribe(updateLanguage)
+  }, [locale])
+  useEffect(() => {
+    if (view !== 'page') return
+    const controller = new AbortController()
+    void fetchLatestVersion(controller.signal).then(latest => setState(makeVersionState(latest))).catch(error => {
+      if (!controller.signal.aborted) setState(versionCheckError(error))
+    })
+    return () => controller.abort()
+  }, [view])
+  if (view !== 'page' || !hasVersionUpdate(state)) return null
+  return <div className="dsh-ig-version-update-pill" role="status">
+    {english ? `New version · v${state.latest}` : `新版本 · v${state.latest}`}
   </div>
 }
 
@@ -889,6 +932,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   // — the fields sit directly on the page. `open` stays as the flag the
   // health/login effects gate on, and is now simply always true.
   const [open] = useState(true)
+  const [settingsSection, setSettingsSection] = useState<'general' | 'providers' | 'interface' | 'advanced'>('general')
   const [snapshot, setSnapshot] = useState(() => effectiveScope.getSnapshot())
   const [health, setHealth] = useState<SettingsHealth>()
   const state = settingsState(snapshot, health)
@@ -897,10 +941,8 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   const [defaultProvider, setDefaultProvider] = useState<Provider>(() => effectiveScope.getSnapshot().value?.provider ?? 'google')
   const [providerMessage, setProviderMessage] = useState('')
   const [providerMessageIsError, setProviderMessageIsError] = useState(false)
-  const [advancedExpanded, setAdvancedExpanded] = useState(false)
   const [proxyFilter, setProxyFilter] = useState<ProviderProxyFilter>('configured')
   const proxyPanelId = useId()
-  const advancedPanelId = useId()
   const [providerProxyDrafts, setProviderProxyDrafts] = useState<ProviderProxySettings>({})
   const [providerProxyBusy, setProviderProxyBusy] = useState<Provider>()
   const pendingProxySave = useRef(false)
@@ -914,6 +956,13 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   const [saveToWorkspace, setSaveToWorkspace] = useState(() => effectiveScope.getSnapshot().value?.saveToWorkspace ?? true)
   const [workspaceFolder, setWorkspaceFolder] = useState(() => effectiveScope.getSnapshot().value?.workspaceFolder ?? 'dsh-image-gen')
   const [showPill, setShowPill] = useState(() => effectiveScope.getSnapshot().value?.showProviderPill === true)
+  const [visibilitySnapshot, setVisibilitySnapshot] = useState(() => entryVisibility.getSnapshot())
+  const showConversationGallery = visibilitySnapshot.showConversationGallery
+  const showConversationStudio = visibilitySnapshot.showConversationStudio
+  const showConversationInspiration = visibilitySnapshot.showConversationInspiration
+  const showConversationFavorites = visibilitySnapshot.showConversationFavorites
+  const showGallerySidebar = visibilitySnapshot.showGallerySidebar
+  const showRightSidebarStudio = visibilitySnapshot.showRightSidebarStudio
   const [uiMessage, setUiMessage] = useState('')
   const [uiMessageIsError, setUiMessageIsError] = useState(false)
   const [workspaceMessage, setWorkspaceMessage] = useState('')
@@ -936,17 +985,6 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   // polling until each lands as logged-in (or the loopback window expires), so
   // the badge flips without closing and reopening the settings card.
   const [subPending, setSubPending] = useState<Array<{ provider: SubscriptionProvider; startedAt: number }>>([])
-  const [versionState, setVersionState] = useState<VersionCheckState>({ status: 'idle', current: IMAGE_GENERATION_VERSION })
-  const checkVersion = useCallback(() => {
-    if (versionState.status === 'checking') return
-    setVersionState(current => ({ ...current, status: 'checking' }))
-    const controller = new AbortController()
-    void fetchLatestVersion(controller.signal).then(latest => setVersionState(makeVersionState(latest))).catch(error => {
-      if (!controller.signal.aborted) setVersionState(versionCheckError(error))
-    })
-  }, [versionState.status])
-  useEffect(() => { checkVersion() }, [])
-
   useEffect(() => {
     const sync = (): void => { setSnapshot(effectiveScope.getSnapshot()) }
     const unsubscribe = effectiveScope.subscribe(sync)
@@ -955,6 +993,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     sync()
     return unsubscribe
   }, [effectiveScope])
+  useEffect(() => entryVisibility.subscribe(() => setVisibilitySnapshot(entryVisibility.getSnapshot())), [])
   useEffect(() => {
     if (!open || snapshot.mode === 'memory') return undefined
     const controller = new AbortController()
@@ -1589,6 +1628,14 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     })
   }
 
+  const toggleEntryVisibility = (key: EntryVisibilityKey, next: boolean): void => {
+    setUiMessage(''); setUiMessageIsError(false)
+    if (!entryVisibility.set(key, next)) {
+      setUiMessage(t('settingsWriteRejected'))
+      setUiMessageIsError(true)
+    }
+  }
+
   const renderCloudBody = (provider: CloudImageProvider, channel?: OpenAICompatChannel) => {
     const target = channel === undefined ? provider : compatChannelRowKey(channel.id)
     const row = rows[target]!
@@ -2056,15 +2103,18 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
               <span className="dsh-ig-label">{label}</span>
               {proxyFilter === 'all' ? <span className={`dsh-ig-badge ${readiness === 'configured' ? 'dsh-ig-badge-ok' : 'dsh-ig-badge-neutral'}`}>{readiness === 'unknown' ? t('badgeUnknown') : proxyFilterLabels[readiness]}</span> : null}
             </div>
-            <div className="dsh-ig-proxy-controls">
-              <select className="dsh-ig-input dsh-ig-proxy-mode" aria-label={`${label} — ${t('providerProxyMode')}`} value={draft.mode} onChange={event => change({ mode: event.target.value as ProviderProxyMode })} disabled={disabled}>
-                <option value="inherit">{t('proxyInherit')}</option>
-                <option value="direct">{t('proxyDirect')}</option>
-                <option value="proxy">{t('proxyMode')}</option>
-              </select>
-              {draft.mode === 'proxy' ? <input className="dsh-ig-input dsh-ig-proxy-url" type="url" aria-label={`${label} — ${t('proxyURL')}`} placeholder="http://127.0.0.1:7890" value={draft.url} onChange={event => change({ url: event.target.value })} disabled={disabled} required /> : null}
-              <button className="dsh-ig-btn-secondary" type="submit" disabled={disabled || !dirty}>{providerProxyBusy === provider ? t('saving') : t('save')}</button>
-            </div>
+             <div className="dsh-ig-proxy-controls">
+               <div className="dsh-ig-proxy-mode-save">
+                  <div className="dsh-ig-proxy-mode-group" role="radiogroup" aria-label={`${label} — ${t('providerProxyMode')}`}>
+                    {(['inherit', 'direct', 'proxy'] as const).map(mode => <label key={mode} className={`dsh-ig-proxy-mode-option${draft.mode === mode ? ' is-active' : ''}`}>
+                      <input type="radio" name={`provider-proxy-${provider}`} value={mode} checked={draft.mode === mode} onChange={() => change({ mode })} disabled={disabled} />
+                      <span>{t(mode === 'inherit' ? 'proxyInherit' : mode === 'direct' ? 'proxyDirect' : 'proxyMode')}</span>
+                    </label>)}
+                  </div>
+                </div>
+                {draft.mode === 'proxy' ? <input className="dsh-ig-input dsh-ig-proxy-url" type="url" aria-label={`${label} — ${t('proxyURL')}`} placeholder="http://127.0.0.1:7890" value={draft.url} onChange={event => change({ url: event.target.value })} disabled={disabled} required /> : null}
+                <button className="dsh-ig-btn-secondary dsh-ig-proxy-save" type="submit" disabled={disabled || !dirty}>{providerProxyBusy === provider ? t('saving') : t('save')}</button>
+              </div>
             {message?.text ? <p className={`dsh-ig-status dsh-ig-proxy-status${message.error ? ' dsh-ig-status-error' : ''}`} role="status">{message.text}</p> : null}
           </form>
         })}
@@ -2095,31 +2145,34 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
 
   return (
     <li className="dsh-ig-card dsh-ig-settings-card">
-      <div className="dsh-ig-head">
-        <span className="dsh-ig-head-text">
-          <span className="dsh-ig-title">{t('title')}</span>
-          <span className="dsh-ig-desc">{t('description')}</span>
-        </span>
+      <div className="dsh-ig-settings-hero">
+        <button type="button" className="dsh-ig-settings-back" onClick={() => props.onBack?.()}>
+          <ArrowLeft size={16}/><span>{t('settingsBack')}</span>
+        </button>
+        <div className="dsh-ig-settings-title-row">
+          <span className="dsh-ig-settings-title-icon"><Sparkles size={18}/></span>
+          <span className="dsh-ig-head-text">
+            <span className="dsh-ig-title">{t('title')}</span>
+            <span className="dsh-ig-desc">{t('settingsPageHint')}</span>
+          </span>
+        </div>
       </div>
+      <nav className="dsh-ig-settings-nav" role="tablist" aria-label={lang === 'en' ? 'Settings sections' : '设置分区'}>
+        {([
+          ['general', Settings2, 'settingsGeneral'],
+          ['providers', KeyRound, 'settingsProviders'],
+          ['interface', Sparkles, 'settingsInterface'],
+          ['advanced', SlidersHorizontal, 'settingsAdvanced'],
+        ] as const).map(([section, Icon, label]) => <button key={section} type="button" role="tab" aria-selected={settingsSection === section}
+          className={`dsh-ig-settings-nav-btn${settingsSection === section ? ' is-active' : ''}`} onClick={() => setSettingsSection(section)}>
+          <Icon size={15}/><span>{t(label)}</span>
+        </button>)}
+      </nav>
       <div className="dsh-ig-body">
-          <div className="dsh-ig-version-card" role="status">
-            <div>
-              <span className="dsh-ig-label">{lang === 'en' ? 'Version' : '版本'}</span>
-              <span className="dsh-ig-hint">{lang === 'en' ? `Current: v${IMAGE_GENERATION_VERSION}` : `当前版本：v${IMAGE_GENERATION_VERSION}`}</span>
-              {versionState.status === 'ready' ? (
-                <span className={`dsh-ig-status${versionState.updateAvailable ? ' dsh-ig-status-warning' : ''}`}>
-                  {versionState.updateAvailable
-                    ? (lang === 'en' ? `New version available: v${versionState.latest}` : `发现新版本：v${versionState.latest}`)
-                    : (lang === 'en' ? 'Already the latest version' : '已是最新版本')}
-                </span>
-              ) : versionState.status === 'error' ? <span className="dsh-ig-status dsh-ig-status-error">{lang === 'en' ? 'Version check failed' : '版本检查失败'}</span> : null}
-            </div>
-            <button type="button" className="dsh-ig-btn-secondary" onClick={checkVersion} disabled={versionState.status === 'checking'}>
-              {versionState.status === 'checking' ? (lang === 'en' ? 'Checking…' : '检查中…') : (lang === 'en' ? 'Check for updates' : '重新检查')}
-            </button>
-          </div>
-          {settingsMessage !== undefined ? <p className="dsh-ig-status dsh-ig-status-readonly" role="note">{settingsMessage}</p> : null}
-          <div className="dsh-ig-field">
+           {settingsMessage !== undefined ? <p className="dsh-ig-status dsh-ig-status-readonly" role="note">{settingsMessage}</p> : null}
+            <section className="dsh-ig-settings-page dsh-ig-settings-page-general" hidden={settingsSection !== 'general'}>
+            <div className="dsh-ig-settings-page-heading"><h2>{t('settingsGeneral')}</h2></div>
+            <div className="dsh-ig-field">
             <span className="dsh-ig-label">{t('defaultProvider')}</span>
             <div className="dsh-ig-radios" role="radiogroup" aria-label={t('defaultProvider')}>
               {IMAGE_PROVIDERS.map(provider => (
@@ -2149,74 +2202,107 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
               onKeyDown={event => { if (event.key === 'Enter') commitCloudTimeout() }}
               required disabled={!settingsWritable}
             />
-            <span className="dsh-ig-hint">{t('cloudTimeoutHint')}</span>
-            {cloudTimeoutMessage.length > 0 ? <span className="dsh-ig-status dsh-ig-status-error" role="status">{cloudTimeoutMessage}</span> : null}
-          </label>
-          <div className="dsh-ig-providers">
+             <span className="dsh-ig-hint">{t('cloudTimeoutHint')}</span>
+              {cloudTimeoutMessage.length > 0 ? <span className="dsh-ig-status dsh-ig-status-error" role="status">{cloudTimeoutMessage}</span> : null}
+            </label>
+            <div className="dsh-ig-settings-page-heading dsh-ig-settings-subheading"><h2>{t('workspaceSection')}</h2></div>
+            <div className="dsh-ig-section dsh-ig-settings-inline-section">
+              <div className="dsh-ig-field">
+                <label className="dsh-ig-check-row">
+                  <input type="checkbox" checked={saveToWorkspace} onChange={event => { toggleSaveToWorkspace(event.target.checked) }} disabled={!settingsWritable} />
+                  <span className="dsh-ig-label">{t('saveToWorkspace')}</span>
+                </label>
+                <span className="dsh-ig-hint">{t('saveToWorkspaceHint')}</span>
+              </div>
+              {saveToWorkspace ? (
+                <label className="dsh-ig-field">
+                  <span className="dsh-ig-label">{t('folder')}</span>
+                  <input
+                    className="dsh-ig-input"
+                    value={workspaceFolder}
+                    onChange={event => { setWorkspaceFolder(event.target.value) }}
+                    onBlur={() => { commitWorkspaceFolder() }}
+                    onKeyDown={event => { if (event.key === 'Enter') commitWorkspaceFolder() }}
+                    placeholder="dsh-image-gen"
+                    disabled={!settingsWritable}
+                  />
+                  <span className="dsh-ig-hint">{t('folderHint')}</span>
+                </label>
+              ) : null}
+              {workspaceMessage.length > 0 ? <p className={`dsh-ig-status${workspaceMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{workspaceMessage}</p> : null}
+            </div>
+            </section>
+           <section className="dsh-ig-settings-page" hidden={settingsSection !== 'providers'}>
+            <div className="dsh-ig-settings-page-heading"><h2>{t('settingsProviders')}</h2></div>
+            <div className="dsh-ig-providers">
             {IMAGE_PROVIDERS.flatMap(provider => [
               renderProviderRow(provider),
               ...(provider === 'openai-compat' ? compatChannels.map(channel => renderCompatChannelRow(channel)) : []),
-            ])}
-          </div>
-          <div className="dsh-ig-section">
-            <span className="dsh-ig-section-title">{t('workspaceSection')}</span>
-            <div className="dsh-ig-field">
-              <label className="dsh-ig-check-row">
-                <input type="checkbox" checked={saveToWorkspace} onChange={event => { toggleSaveToWorkspace(event.target.checked) }} disabled={!settingsWritable} />
-                <span className="dsh-ig-label">{t('saveToWorkspace')}</span>
-              </label>
-              <span className="dsh-ig-hint">{t('saveToWorkspaceHint')}</span>
-            </div>
-            {saveToWorkspace ? (
-              <label className="dsh-ig-field">
-                <span className="dsh-ig-label">{t('folder')}</span>
-                <input
-                  className="dsh-ig-input"
-                  value={workspaceFolder}
-                  onChange={event => { setWorkspaceFolder(event.target.value) }}
-                  onBlur={() => { commitWorkspaceFolder() }}
-                  onKeyDown={event => { if (event.key === 'Enter') commitWorkspaceFolder() }}
-                  placeholder="dsh-image-gen"
-                  disabled={!settingsWritable}
-                />
-                <span className="dsh-ig-hint">{t('folderHint')}</span>
-              </label>
-            ) : null}
-            {workspaceMessage.length > 0 ? <p className={`dsh-ig-status${workspaceMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{workspaceMessage}</p> : null}
-          </div>
-          <div className="dsh-ig-section">
+             ])}
+           </div>
+           </section>
+           <section className="dsh-ig-settings-page" hidden={settingsSection !== 'interface'}>
+            <div className="dsh-ig-settings-page-heading"><h2>{t('settingsInterface')}</h2></div>
+            <div className="dsh-ig-section">
             <span className="dsh-ig-section-title">{t('uiSection')}</span>
             <div className="dsh-ig-field">
               <label className="dsh-ig-check-row">
-                <input
-                  type="checkbox"
-                  checked={showPill}
-                  onChange={event => { toggleShowPill(event.target.checked) }}
-                  disabled={!settingsWritable}
-                />
+                <input type="checkbox" checked={showConversationGallery} onChange={event => toggleEntryVisibility('showConversationGallery', event.target.checked)} />
+                <span className="dsh-ig-label">{t('showConversationGallery')}</span>
+              </label>
+              <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
+            </div>
+            <div className="dsh-ig-field">
+              <label className="dsh-ig-check-row">
+                <input type="checkbox" checked={showConversationStudio} onChange={event => toggleEntryVisibility('showConversationStudio', event.target.checked)} />
+                <span className="dsh-ig-label">{t('showConversationStudio')}</span>
+              </label>
+              <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
+            </div>
+            <div className="dsh-ig-field">
+              <label className="dsh-ig-check-row">
+                <input type="checkbox" checked={showConversationInspiration} onChange={event => toggleEntryVisibility('showConversationInspiration', event.target.checked)} />
+                <span className="dsh-ig-label">{t('showConversationInspiration')}</span>
+              </label>
+              <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
+            </div>
+            <div className="dsh-ig-field">
+              <label className="dsh-ig-check-row">
+                <input type="checkbox" checked={showConversationFavorites} onChange={event => toggleEntryVisibility('showConversationFavorites', event.target.checked)} />
+                <span className="dsh-ig-label">{t('showConversationFavorites')}</span>
+              </label>
+              <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
+            </div>
+            <div className="dsh-ig-field">
+              <label className="dsh-ig-check-row">
+                <input type="checkbox" checked={showGallerySidebar} onChange={event => toggleEntryVisibility('showGallerySidebar', event.target.checked)} />
+                <span className="dsh-ig-label">{t('showGallerySidebar')}</span>
+              </label>
+              <span className="dsh-ig-hint">{t('showGallerySidebarHint')}</span>
+            </div>
+            <div className="dsh-ig-field">
+              <label className="dsh-ig-check-row">
+                <input type="checkbox" checked={showRightSidebarStudio} onChange={event => toggleEntryVisibility('showRightSidebarStudio', event.target.checked)} />
+                <span className="dsh-ig-label">{t('showRightSidebarStudio')}</span>
+              </label>
+              <span className="dsh-ig-hint">{t('showRightSidebarStudioHint')}</span>
+            </div>
+            <div className="dsh-ig-field">
+              <label className="dsh-ig-check-row">
+                <input type="checkbox" checked={showPill} onChange={event => toggleShowPill(event.target.checked)} disabled={!settingsWritable} />
                 <span className="dsh-ig-label">{t('showPill')}</span>
               </label>
               <span className="dsh-ig-hint">{t('showPillHint')}</span>
-              {uiMessage.length > 0 ? <p className={`dsh-ig-status${uiMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{uiMessage}</p> : null}
             </div>
-          </div>
-          <div className="dsh-ig-providers">
-            <div className="dsh-ig-provider-row">
-              <div className="dsh-ig-provider-head-row">
-                <button type="button" className="dsh-ig-provider-head" data-advanced-disclosure="" aria-expanded={advancedExpanded} aria-controls={advancedPanelId} onClick={() => setAdvancedExpanded(current => !current)}>
-                  <span className="dsh-ig-provider-name">{t('advancedSection')}</span>
-                  <span className={`dsh-ig-provider-chevron${advancedExpanded ? ' dsh-ig-provider-chevron-open' : ''}`} aria-hidden="true">
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4"/></svg>
-                  </span>
-                </button>
-              </div>
-              <div id={advancedPanelId} hidden={!advancedExpanded} className="dsh-ig-provider-body">
-                {advancedExpanded ? renderProxyPanel() : null}
-              </div>
-            </div>
-          </div>
-        </div>
-    </li>
+             {uiMessage.length > 0 ? <p className={`dsh-ig-status${uiMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{uiMessage}</p> : null}
+           </div>
+           </section>
+           <section className="dsh-ig-settings-page" hidden={settingsSection !== 'advanced'}>
+             <div className="dsh-ig-settings-page-heading"><h2>{t('settingsAdvanced')}</h2></div>
+             {renderProxyPanel()}
+           </section>
+         </div>
+     </li>
   )
 }
 

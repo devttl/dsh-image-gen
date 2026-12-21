@@ -1,5 +1,5 @@
 export const IMAGE_GENERATION_PACKAGE = '@devttl/dsh-image-gen'
-export const IMAGE_GENERATION_VERSION = '0.0.1'
+export const IMAGE_GENERATION_VERSION = '0.0.5'
 export const IMAGE_GENERATION_NPM_URL = `https://registry.npmjs.org/${encodeURIComponent(IMAGE_GENERATION_PACKAGE)}/latest`
 
 export type VersionCheckState =
@@ -8,7 +8,7 @@ export type VersionCheckState =
   | { status: 'error'; current: string; checkedAt: number; error: string }
 
 export function compareVersions(a: string, b: string): number {
-  const parse = (value: string): number[] => value.replace(/^v/i, '').split(/[.+-]/, 1)[0]!.split('.').map(part => Number(part) || 0)
+  const parse = (value: string): number[] => value.replace(/^v/i, '').split(/[+-]/, 1)[0]!.split('.').map(part => Number(part) || 0)
   const left = parse(a), right = parse(b)
   for (let index = 0; index < Math.max(left.length, right.length); index++) {
     const delta = (left[index] ?? 0) - (right[index] ?? 0)
@@ -31,4 +31,8 @@ export function makeVersionState(latest: string, checkedAt = Date.now()): Versio
 
 export function versionCheckError(error: unknown, checkedAt = Date.now()): VersionCheckState {
   return { status: 'error', current: IMAGE_GENERATION_VERSION, checkedAt, error: error instanceof Error ? error.message : String(error) }
+}
+
+export function hasVersionUpdate(state: VersionCheckState): state is Extract<VersionCheckState, { status: 'ready' }> {
+  return state.status === 'ready' && state.updateAvailable
 }

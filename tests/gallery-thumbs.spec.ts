@@ -77,12 +77,13 @@ describe('gallery thumbnail cache lifecycle', () => {
     const store = await import('../src/client/gallery-store.js')
     const recordId = 'import-sha256:abc123-uuid'
     await store.saveGalleryItem({ id: recordId, attachment: attachment('sha256:abc123'), prompt: '', provider: 'import', model: '' })
-    await store.putGalleryThumb('sha256:abc123@320', HELLO)
-    expect(stores.get('thumbs')?.has('sha256:abc123@320')).toBe(true)
+    const thumbKey = store.galleryThumbKey('sha256:abc123', undefined, 'content')
+    await store.putGalleryThumb(thumbKey, HELLO)
+    expect(stores.get('thumbs')?.has(thumbKey)).toBe(true)
 
     await store.deleteGalleryItem(recordId)
     await new Promise(resolve => setTimeout(resolve, 5))
-    expect(stores.get('thumbs')?.has('sha256:abc123@320')).toBe(false)
+    expect(stores.get('thumbs')?.has(thumbKey)).toBe(false)
   })
 
   it('evicts the oldest thumbnails once the byte budget is exceeded', async () => {

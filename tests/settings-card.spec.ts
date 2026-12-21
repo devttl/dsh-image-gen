@@ -80,10 +80,9 @@ function formHarness(lang = 'zh', initialValue: Record<string, unknown> = { open
   const find = (predicate: (element: Element) => boolean) => elements(row()).find(predicate)!
   const channelRow = () => elements(render()).find(element => element.props.className?.includes('dsh-ig-compat-channel-row'))
   const findChannel = (predicate: (element: Element) => boolean) => elements(channelRow()).find(predicate)
-  // The card renders open on the plugin's own page now, so the provider row
-  // and the advanced section (proxy settings) still need clicks to expand.
+  // Provider rows still collapse independently; the Advanced section now opens
+  // directly when its settings tab is selected and needs no disclosure click.
   find(element => element.props.className === 'dsh-ig-provider-head').props.onClick()
-  elements(render()).find(element => element.props['data-advanced-disclosure'] !== undefined)!.props.onClick()
   return {
     setKey, setSetting, hostSet,
     expand: () => find(element => element.props.className === 'dsh-ig-provider-head').props.onClick(),
@@ -168,7 +167,7 @@ describe('settings card credential actions', () => {
   it.each(['zh', 'en'])('ignores a legacy canvas license setting in %s', lang => {
     const form = formHarness(lang, { tldrawLicenseKey: 'legacy-key' })
     expect(form.cardText()).not.toMatch(/tldraw|License Key|license key/)
-    expect(form.cardText()).toContain(lang === 'zh' ? '高级设置' : 'Advanced')
+    expect(form.cardText()).toContain(lang === 'zh' ? '高级' : 'Advanced')
     expect(form.setSetting).not.toHaveBeenCalled()
   })
 

@@ -105,8 +105,6 @@ export const CANVAS_CSS = String.raw`
 .dsh-ig-fabric-canvas .dsh-ig-fabric-zoom-menu{left:0;bottom:calc(100% + 8px);top:auto;min-width:150px}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-zoom-menu button{justify-content:flex-start}
 
-/* Notices stay clear of the floating chrome. */
-.dsh-ig-fabric-canvas .dsh-ig-canvas-warning{position:absolute;z-index:40;top:68px;left:50%;transform:translateX(-50%);max-width:min(480px,calc(100% - 260px));padding:9px 12px;border:1px solid #f59e0b66;border-radius:10px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 2px 8px #0001;font-size:12px}
 .dsh-ig-fabric-canvas .dsh-ig-canvas-sync-status{position:absolute;z-index:45;bottom:18px;left:110px;right:14px;display:flex;align-items:center;justify-content:center;gap:8px;max-width:560px;margin:auto;padding:7px 12px;border:1px solid var(--ig-line,#e2e8f0);border-radius:10px;background:var(--ig-bg,#fff);color:var(--ig-fg-2,#64748b);box-shadow:0 2px 8px #0001;font-size:12px;pointer-events:none}
 .dsh-ig-fabric-canvas .dsh-ig-canvas-sync-status[data-phase='error']{color:var(--ig-danger,#b63737);border-color:rgba(239,68,68,.4)}
 .dsh-ig-fabric-canvas .dsh-ig-canvas-sync-status button{pointer-events:auto;flex:none;border:1px solid currentColor;border-radius:6px;padding:3px 9px;background:transparent;color:inherit;cursor:pointer}

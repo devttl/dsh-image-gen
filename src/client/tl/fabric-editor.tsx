@@ -455,7 +455,15 @@ export class CanvasEditor {
     this.canvas.setZoom(z); this.centerOnPoint({ x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 })
   }
   zoomToSelection(_options?: unknown): void { const b = this.getSelectionPageBounds(); if (b) this.zoomToBounds(b) }
-  zoomToFit(): void { const b = union(this.getCurrentPageShapes().map(s => this.getShapePageBounds(s.id)).filter((v): v is CanvasBounds => !!v)); if (b) this.zoomToBounds(b); else this.setCamera({ x: 0, y: 0, z: 1 }) }
+  zoomToFit(): void {
+    // When the user has an active selection, fitting the entire page can make
+    // the selected image tiny. Prefer the selection bounds; without a
+    // selection, fit all content on the current page as before.
+    const bounds = this.getSelectionPageBounds()
+      ?? union(this.getCurrentPageShapes().map(shape => this.getShapePageBounds(shape.id)).filter((value): value is CanvasBounds => !!value))
+    if (bounds) this.zoomToBounds(bounds)
+    else this.setCamera({ x: 0, y: 0, z: 1 })
+  }
   zoomBy(factor: number): void { this.canvas.zoomToPoint(new Point(this.canvas.width / 2, this.canvas.height / 2), Math.min(8, Math.max(0.02, this.getZoomLevel() * factor))); this.document.camera = { x: this.canvas.viewportTransform[4]!, y: this.canvas.viewportTransform[5]!, z: this.getZoomLevel() }; this.viewportChanged(); this.persist() }
   setZoom(level: number): void {
     const next = Math.min(8, Math.max(0.02, Number.isFinite(level) ? level : 1))
@@ -764,7 +772,11 @@ export class CanvasEditor {
     if (target?.closest('input,textarea,select,[contenteditable=true],[role=menu]') || editingText) return
     const modifier = event.ctrlKey || event.metaKey
     if (event.code === 'Space') { this.spaceDown = true; this.canvas.skipTargetFind = true; event.preventDefault() }
-    if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); event.shiftKey ? this.redo() : this.undo() }
+    if (modifier && event.key === '0') { event.preventDefault(); this.zoomToFit() }
+    else if (modifier && event.key === '1') { event.preventDefault(); this.setZoom(1) }
+    else if (modifier && (event.key === '+' || event.key === '=' || event.code === 'NumpadAdd')) { event.preventDefault(); this.zoomBy(1.25) }
+    else if (modifier && (event.key === '-' || event.code === 'NumpadSubtract')) { event.preventDefault(); this.zoomBy(0.8) }
+    else if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); event.shiftKey ? this.redo() : this.undo() }
     else if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); this.redo() }
     else if (modifier && event.key.toLowerCase() === 'a') { event.preventDefault(); this.select(...this.getCurrentPageShapes().filter(s => !s.isLocked).map(s => s.id)) }
     else if (modifier && ['c', 'x'].includes(event.key.toLowerCase()) && this.selectedIds.length) { event.preventDefault(); this.copySelection(event.key.toLowerCase() === 'x') }

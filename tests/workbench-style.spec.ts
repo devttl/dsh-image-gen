@@ -3,9 +3,13 @@
  * rule text itself and the Fabric canvas interaction surface.
  */
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { PLUGIN_STYLE } from '../src/client/plugin-style.js'
 import { STUDIO_STYLE } from '../src/client/studio-style.js'
 import { CANVAS_CSS } from '../src/client/tl/canvas-css.js'
+
+const canvasSource = readFileSync(new URL('../src/client/tl/studio-tl-canvas.tsx', import.meta.url), 'utf8')
+const clientEntrySource = readFileSync(new URL('../src/client/index.tsx', import.meta.url), 'utf8')
 
 describe('workbench styles (#130)', () => {
   it('keeps canvas pointer behavior out of the reduced-motion override', () => {
@@ -43,5 +47,70 @@ describe('workbench styles (#130)', () => {
 
   it('stops only the erase spinner under reduced motion', () => {
     expect(STUDIO_STYLE).toContain('@media(prefers-reduced-motion:reduce){.dsh-ig-canvas-erase-spinner{animation:none}}')
+  })
+
+  it('keeps auto-align in the right alignment bar without showing the migration notice', () => {
+    expect(canvasSource).toContain("onClick={() => editor.autoAlignSelection()}><Scaling size={16}/></button>")
+    expect(canvasSource).not.toContain('旧画布已迁移')
+    expect(canvasSource).not.toContain('dsh-ig-canvas-warning')
+  })
+
+  it('removes plugin version cards from settings and bundle details', () => {
+    expect(clientEntrySource).not.toContain('dsh-ig-version-card')
+    expect(clientEntrySource).not.toContain('plugins.detail.section')
+    expect(PLUGIN_STYLE).not.toContain('.dsh-ig-version-card')
+    expect(PLUGIN_STYLE).toContain('.dsh-ig-update-dot')
+  })
+
+  it('shows the update pill only on this bundle detail page', () => {
+    expect(clientEntrySource).toContain("key: IMAGE_GENERATION_PACKAGE")
+    expect(clientEntrySource).toContain("if (view !== 'page' || !hasVersionUpdate(state)) return null")
+    expect(clientEntrySource).toContain('新版本 · v${state.latest}')
+    expect(PLUGIN_STYLE).toContain('.dsh-ig-version-update-pill')
+  })
+
+  it('provides independent controls for the image plugin navigation entries', () => {
+    for (const key of ['showConversationGallery', 'showConversationStudio', 'showConversationInspiration', 'showConversationFavorites', 'showGallerySidebar', 'showRightSidebarStudio']) {
+      expect(clientEntrySource).toContain(key)
+    }
+    expect(clientEntrySource).toContain("value => value.showGallerySidebar")
+    expect(clientEntrySource).toContain("value => value[view.visibility]")
+    expect(clientEntrySource).toContain('sidebarTabs.register')
+    expect(clientEntrySource).toContain('type="checkbox" checked={showConversationGallery}')
+    expect(clientEntrySource).toContain('type="checkbox" checked={showConversationStudio}')
+    expect(clientEntrySource).toContain('type="checkbox" checked={showConversationInspiration}')
+    expect(clientEntrySource).toContain('type="checkbox" checked={showConversationFavorites}')
+    expect(clientEntrySource).not.toContain('dsh-ig-visibility-select')
+  })
+
+  it('adds a settings back action and section navigation for the redesigned settings page', () => {
+    expect(clientEntrySource).toContain('className="dsh-ig-settings-back" onClick={() => props.onBack?.()}')
+    expect(clientEntrySource).toContain('className="dsh-ig-settings-nav" role="tablist"')
+    expect(clientEntrySource).toContain("hidden={settingsSection !== 'providers'}")
+    expect(PLUGIN_STYLE).toContain('.dsh-ig-settings-back:focus-visible')
+    expect(PLUGIN_STYLE).toContain('.dsh-ig-settings-nav-btn.is-active')
+  })
+
+  it('keeps workspace controls in General and renders Advanced controls immediately', () => {
+    expect(clientEntrySource).not.toContain("hidden={settingsSection !== 'workspace'}")
+    expect(clientEntrySource).toContain("className=\"dsh-ig-settings-page dsh-ig-settings-page-general\" hidden={settingsSection !== 'general'}")
+    expect(clientEntrySource).toContain("className=\"dsh-ig-settings-page\" hidden={settingsSection !== 'advanced'}")
+    expect(clientEntrySource).toContain('{renderProxyPanel()}')
+    expect(clientEntrySource).not.toContain('advancedExpanded')
+  })
+
+  it('removes card borders around the General provider and timeout fields', () => {
+    expect(clientEntrySource).toContain('dsh-ig-settings-page-general')
+    expect(PLUGIN_STYLE).toContain('.dsh-ig-settings-page-general>.dsh-ig-field{padding:12px 0;border:0;border-radius:0;background:transparent}')
+  })
+
+  it('centers the settings title and keeps proxy mode radios beside Save', () => {
+    expect(PLUGIN_STYLE).toContain('.dsh-ig-settings-title-row{display:flex;align-items:center;gap:12px;min-width:0;padding-top:1px;margin-left:auto;margin-right:0}')
+    expect(clientEntrySource).toContain('className="dsh-ig-proxy-mode-group" role="radiogroup"')
+    expect(clientEntrySource).toContain('className="dsh-ig-btn-secondary dsh-ig-proxy-save"')
+    expect(PLUGIN_STYLE).toContain('.dsh-ig-proxy-controls{display:flex;flex:0 1 auto;flex-direction:row;align-items:center;justify-content:flex-end;gap:7px;min-width:0;max-width:100%;flex-wrap:nowrap;margin-left:auto}')
+    expect(clientEntrySource.indexOf('className="dsh-ig-proxy-url"')).toBeLessThan(clientEntrySource.indexOf('className="dsh-ig-btn-secondary dsh-ig-proxy-save"'))
+    expect(PLUGIN_STYLE).toContain('.dsh-ig-proxy-row{display:flex;align-items:center;justify-content:space-between;gap:6px 16px;flex-wrap:wrap')
+    expect(PLUGIN_STYLE).toContain('justify-content:flex-end;gap:7px;min-width:0;max-width:100%;flex-wrap:nowrap;margin-left:auto')
   })
 })

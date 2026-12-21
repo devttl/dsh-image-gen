@@ -1,6 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FC } from 'react'
 import { createPortal } from 'react-dom'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Download, Eraser, Frame, Hand, Hexagon, ImagePlus, Images, Maximize, Minus, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2, X } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Download, Eraser, Frame, Hand, Hexagon, ImagePlus, Images, Maximize, Minus, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Scaling, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2, X } from 'lucide-react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { blobToDataUrl } from '../browser-image-utils.js'
 import { readBooleanPreference, writeBooleanPreference } from '../ui-preferences.js'
@@ -199,7 +199,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
   activeRef.current = active
   useEffect(() => { retrySync.current() }, [active])
   const [editor, setEditor] = useState<CanvasEditor | null>(null), [syncStatus, setSyncStatus] = useState<CanvasSyncStatus>({ phase: 'idle', count: 0 })
-  const [landingError, setLandingError] = useState(false), [initializing, setInitializing] = useState(true), [canvasError, setCanvasError] = useState(''), [persistenceError, setPersistenceError] = useState(''), [warnings, setWarnings] = useState<string[]>([])
+  const [landingError, setLandingError] = useState(false), [initializing, setInitializing] = useState(true), [canvasError, setCanvasError] = useState(''), [persistenceError, setPersistenceError] = useState('')
   const [eraseSessionActive, setEraseSessionActive] = useState(false)
   const [pageMenuOpen, setPageMenuOpen] = useState(false)
   const [renamingPageId, setRenamingPageId] = useState<string | null>(null), [renameDraft, setRenameDraft] = useState('')
@@ -270,7 +270,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
     void instance.initialize().then(() => {
       if (!active) return
       editorRef.current = instance
-      setWarnings(instance.getMigrationWarnings()); setEditor(instance); setInitializing(false); mountedEditors.add(instance)
+      setEditor(instance); setInitializing(false); mountedEditors.add(instance)
       stopLanding = registerTlLandingConsumer(items => {
         const generation = getTlLandingGeneration(); setLandingError(false)
         return landTlItems(instance, items, () => active && generation === getTlLandingGeneration(), () => setLandingError(true))
@@ -446,6 +446,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         <div className="dsh-ig-fabric-align-divider"/>
         <button type="button" title={text('同宽（对齐参考层）', 'Match width')} aria-label={text('同宽', 'Match width')} onClick={() => editor.matchSelectionSize('width')}><StretchHorizontal size={16}/></button>
         <button type="button" title={text('同高（对齐参考层）', 'Match height')} aria-label={text('同高', 'Match height')} onClick={() => editor.matchSelectionSize('height')}><StretchVertical size={16}/></button>
+        <button type="button" title={text('自动对齐（以最大图层为参考）', 'Auto align to largest layer')} aria-label={text('自动对齐', 'Auto align')} onClick={() => editor.autoAlignSelection()}><Scaling size={16}/></button>
       </div>
     )}
     <div className="dsh-ig-fabric-rail" role="toolbar" aria-label={text('画布工具', 'Canvas tools')}>
@@ -506,7 +507,6 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
       <span>{canvasError || persistenceError || (landingError ? text('无法读取原图，请重新加载图片后重试。', 'Could not read the original image. Reload it and try again.') : <>{statusText}{syncStatus.phase === 'error' ? `: ${syncError(syncStatus.error, lang)}` : ''}</>)}</span>
       {!landingError && !canvasError && syncStatus.phase === 'error' && <button type="button" onClick={() => retrySync.current()}>{text('重试', 'Retry')}</button>}
     </div>}
-    {warnings.length > 0 && <div className="dsh-ig-canvas-warning" role="status">{text(`旧画布已迁移；${warnings.length} 项不支持的内容已保留在旧数据中。`, `${warnings.length} unsupported legacy items were retained in the old canvas data.`)}</div>}
     {editor && <CanvasEditorProvider editor={editor}><CanvasEraseTargetContext.Provider value={eraseContextValue}><CanvasEraseInFront/></CanvasEraseTargetContext.Provider></CanvasEditorProvider>}
     <span hidden data-canvas-version={version}/>
   </div>

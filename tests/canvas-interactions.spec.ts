@@ -11,6 +11,7 @@ vi.mock('fabric', async original => {
       Object.assign(this, options)
     }
     getZoom = () => 1
+    getActiveObject = () => undefined
     findTarget = vi.fn(() => undefined)
     requestRenderAll = vi.fn()
     discardActiveObject = vi.fn()
@@ -32,6 +33,13 @@ async function setup() {
 }
 
 describe('canvas interactions', () => {
+  function keyEvent(overrides: Partial<KeyboardEvent>): KeyboardEvent {
+    return {
+      key: '', code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false,
+      target: null, preventDefault: vi.fn(), ...overrides,
+    } as unknown as KeyboardEvent
+  }
+
   it('uses Fabric per-pixel hit testing for the canvas and right-click target lookup', async () => {
     const editor = await setup()
     expect((editor.canvas as any).perPixelTargetFind).toBe(true)
@@ -88,6 +96,62 @@ describe('canvas interactions', () => {
     editor.redo()
     expect(editor.getCurrentPageId()).toBe(page)
     expect(editor.getCurrentPageShapes().map(s => s.id)).toEqual(['b'])
+  })
+
+  it('fits the selected image bounds when a selection exists', async () => {
+    const editor = await setup()
+    editor.select('b')
+    const zoomToBounds = vi.spyOn(editor, 'zoomToBounds').mockImplementation(() => {})
+    editor.zoomToFit()
+    expect(zoomToBounds).toHaveBeenCalledOnce()
+    expect(zoomToBounds).toHaveBeenCalledWith(editor.getSelectionPageBounds())
+  })
+
+  it('fits all current-page content when there is no selection', async () => {
+    const editor = await setup()
+    const zoomToBounds = vi.spyOn(editor, 'zoomToBounds').mockImplementation(() => {})
+    editor.zoomToFit()
+    expect(zoomToBounds).toHaveBeenCalledOnce()
+    const bounds = zoomToBounds.mock.calls[0]?.[0]
+    expect(bounds).toMatchObject({ minX: 0, maxX: 240, minY: 0, maxY: 40, w: 240, h: 40 })
+  })
+
+  it.each([{ key: '0', method: 'fit' }, { key: '1', method: 'actual' }] as const)(
+    'handles Ctrl/Cmd+$key canvas zoom shortcut', async ({ key, method }) => {
+      const editor = await setup()
+      const zoomToFit = vi.spyOn(editor, 'zoomToFit').mockImplementation(() => {})
+      const setZoom = vi.spyOn(editor, 'setZoom').mockImplementation(() => {})
+      const event = keyEvent({ key, ctrlKey: true })
+      editor.handleKeyDown(event)
+      expect(event.preventDefault).toHaveBeenCalledOnce()
+      if (method === 'fit') expect(zoomToFit).toHaveBeenCalledOnce()
+      else expect(setZoom).toHaveBeenCalledWith(1)
+    },
+  )
+
+  it.each([
+    { key: '+', code: 'Equal', factor: 1.25 },
+    { key: '=', code: 'Equal', factor: 1.25 },
+    { key: '+', code: 'NumpadAdd', factor: 1.25 },
+    { key: '-', code: 'Minus', factor: 0.8 },
+    { key: '-', code: 'NumpadSubtract', factor: 0.8 },
+  ])('zooms by the expected step for Ctrl/Cmd $key ($code)', async ({ key, code, factor }) => {
+    const editor = await setup()
+    const zoomBy = vi.spyOn(editor, 'zoomBy').mockImplementation(() => {})
+    const event = keyEvent({ key, code, ctrlKey: true })
+    editor.handleKeyDown(event)
+    expect(event.preventDefault).toHaveBeenCalledOnce()
+    expect(zoomBy).toHaveBeenCalledWith(factor)
+  })
+
+  it('does not handle zoom shortcuts while an input is being edited', async () => {
+    const editor = await setup()
+    const zoomToFit = vi.spyOn(editor, 'zoomToFit').mockImplementation(() => {})
+    const target = { closest: vi.fn(() => ({})) }
+    const event = keyEvent({ key: '0', ctrlKey: true, target: target as unknown as EventTarget })
+    editor.handleKeyDown(event)
+    expect(zoomToFit).not.toHaveBeenCalled()
+    expect(event.preventDefault).not.toHaveBeenCalled()
   })
 
   it('preserves relative layer order, cuts and duplicates independently of the clipboard', async () => {
