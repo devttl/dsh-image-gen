@@ -116,6 +116,19 @@ describe('canvas interactions', () => {
     expect(bounds).toMatchObject({ minX: 0, maxX: 240, minY: 0, maxY: 40, w: 240, h: 40 })
   })
 
+  it('auto-aligns selected layers by position without changing displayed sizes', async () => {
+    const editor = await setup()
+    editor.updateShape({ id: 'a', x: 0, y: 0, props: { w: 40, h: 40, scale: 1 } })
+    editor.updateShape({ id: 'b', x: 160, y: 100, props: { w: 20, h: 30, scale: 1 } })
+    editor.select('a', 'b')
+    const before = editor.getSelectedShapes().map(shape => ({ id: shape.id, w: shape.props.w, h: shape.props.h, rotation: shape.rotation }))
+    editor.autoAlignSelection()
+    const after = editor.getSelectedShapes().map(shape => ({ id: shape.id, w: shape.props.w, h: shape.props.h, rotation: shape.rotation }))
+    expect(after).toEqual(before)
+    expect(editor.getShape('b')).toMatchObject({ x: 10, y: 5 })
+    expect(editor.getShape('a')).toMatchObject({ x: 0, y: 0 })
+  })
+
   it.each([{ key: '0', method: 'fit' }, { key: '1', method: 'actual' }] as const)(
     'handles Ctrl/Cmd+$key canvas zoom shortcut', async ({ key, method }) => {
       const editor = await setup()

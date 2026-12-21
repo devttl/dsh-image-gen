@@ -14,7 +14,16 @@ export const CANVAS_CSS = String.raw`
 .dsh-ig-fabric-canvas .dsh-ig-fabric-context button:disabled{opacity:.42;cursor:default}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-context button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-context button kbd{font:inherit;font-size:12px;white-space:nowrap;opacity:.76}
-.dsh-ig-fabric-canvas .dsh-ig-fabric-context [role=separator]{height:1px;background:var(--ig-line);margin:5px -5px}
+ .dsh-ig-fabric-canvas .dsh-ig-fabric-context [role=separator]{height:1px;background:var(--ig-line);margin:5px -5px}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-size{position:absolute;z-index:40;display:inline-flex;align-items:center;height:26px;padding:0 9px;border:1px solid var(--ig-blue-line,#93b4ff);border-radius:7px;background:var(--ig-bg,#fff);color:var(--ig-blue,#2563eb);box-shadow:0 3px 12px rgba(15,23,42,.16);font-size:11px;font-weight:650;cursor:pointer;white-space:nowrap;transform:translateX(-50%)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-size:hover{background:#eff6ff}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-list{position:absolute;z-index:38;top:50%;right:68px;display:flex;flex-direction:column;gap:5px;width:210px;max-height:48%;overflow:auto;padding:10px;border:1px solid var(--ig-line,#e2e8f0);border-radius:10px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 4px 18px rgba(15,23,42,.12)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-list strong{font-size:11px;color:var(--ig-fg-2,#64748b)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-list button{display:flex;flex-direction:column;gap:2px;width:100%;padding:6px 7px;border:0;border-radius:6px;background:transparent;color:inherit;text-align:left;cursor:pointer}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-list button:hover:not(:disabled){background:var(--ig-hover,#f1f5f9)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-list button:disabled{opacity:.55;cursor:default}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-list em{font-style:normal;color:var(--ig-fg-3,#64748b);font-size:10px}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-notice{position:absolute;z-index:101;bottom:60px;left:50%;transform:translateX(-50%);width:max-content;max-width:85%;padding:8px 12px;background:var(--ig-bg);color:var(--ig-fg);border:1px solid var(--ig-line);border-radius:10px;font-size:13px;pointer-events:none}
 
 /* Left tool rail */

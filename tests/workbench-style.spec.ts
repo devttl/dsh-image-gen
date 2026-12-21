@@ -10,6 +10,7 @@ import { CANVAS_CSS } from '../src/client/tl/canvas-css.js'
 
 const canvasSource = readFileSync(new URL('../src/client/tl/studio-tl-canvas.tsx', import.meta.url), 'utf8')
 const clientEntrySource = readFileSync(new URL('../src/client/index.tsx', import.meta.url), 'utf8')
+const studioCanvasSource = readFileSync(new URL('../src/client/tl/studio-tl-canvas.tsx', import.meta.url), 'utf8')
 
 describe('workbench styles (#130)', () => {
   it('keeps canvas pointer behavior out of the reduced-motion override', () => {
@@ -102,6 +103,21 @@ describe('workbench styles (#130)', () => {
   it('removes card borders around the General provider and timeout fields', () => {
     expect(clientEntrySource).toContain('dsh-ig-settings-page-general')
     expect(PLUGIN_STYLE).toContain('.dsh-ig-settings-page-general>.dsh-ig-field{padding:12px 0;border:0;border-radius:0;background:transparent}')
+  })
+
+  it('exposes selection pixel-size UI for single and multiple image selections', () => {
+    expect(studioCanvasSource).toContain('dsh-ig-fabric-pixel-size')
+    expect(studioCanvasSource).toContain('dsh-ig-fabric-pixel-list')
+    expect(studioCanvasSource).toContain('editor.isTransforming()')
+    expect(CANVAS_CSS).toContain('.dsh-ig-fabric-pixel-size')
+    expect(CANVAS_CSS).toContain('.dsh-ig-fabric-pixel-list')
+  })
+
+  it('does not cap newly landed or imported images to a display-side limit', () => {
+    expect(canvasSource).not.toContain('MAX_DISPLAY_SIDE')
+    expect(canvasSource).not.toContain('360 / Math.max(naturalW, naturalH)')
+    expect(canvasSource).toContain('w: naturalW, h: naturalH')
+    expect(canvasSource).toContain('w: width, h: height')
   })
 
   it('centers the settings title and keeps proxy mode radios beside Save', () => {

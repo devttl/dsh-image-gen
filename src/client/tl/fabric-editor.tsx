@@ -102,6 +102,7 @@ export class CanvasEditor {
   private panStart: { point: Point; transform: number[] } | null = null
   private spaceDown = false
   private dragging = false
+  private transforming = false
   private erasing = false
   private previewObject: FabricObject | null = null
   private previewVersion = 0
@@ -367,6 +368,7 @@ export class CanvasEditor {
     this.emit(false)
   }
   isIn(state: string): boolean { return state === 'select.idle' ? this.tool === 'select' && !this.dragging : state === 'select.translating' ? this.dragging : this.tool === state }
+  isTransforming(): boolean { return this.transforming || this.dragging }
   getInstanceState(): { stylesForNextShape: Record<string, unknown>; opacityForNextShape: number } { return { stylesForNextShape: this.styles, opacityForNextShape: this.nextOpacity } }
   updateInstanceState(state: { stylesForNextShape?: Record<string, unknown>; isGridMode?: boolean }, _options?: unknown): void { if (state.stylesForNextShape) this.styles = state.stylesForNextShape; this.emit(false) }
   setStyleForNextShapes(style: string, value: unknown, _options?: unknown): void { this.styles[style] = value; if (this.canvas.isDrawingMode) this.setCurrentTool(this.tool) }
@@ -444,7 +446,23 @@ export class CanvasEditor {
     })
   }
   autoAlignSelection(): void {
-    this.matchSelectionSize('fit')
+    const selected = this.getSelectedShapes()
+    const movable = selected.filter(shape => !shape.isLocked)
+    if (selected.length < 2 || movable.length === 0) return
+    const measured = selected.map(shape => ({ shape, bounds: this.getShapePageBounds(shape.id) })).filter((entry): entry is { shape: CanvasShape; bounds: CanvasBounds } => !!entry.bounds)
+    if (measured.length < 2) return
+    // Auto-align uses the largest layer as the reference, but only moves the
+    // other layers to its center. Keep each layer's displayed size, crop and
+    // rotation unchanged; resizing remains an explicit Match width/height action.
+    const reference = measured.reduce((best, entry) => (entry.bounds.w * entry.bounds.h > best.bounds.w * best.bounds.h ? entry : best), measured[0]!)
+    const referenceCenter = reference.bounds.center
+    this.run(() => {
+      for (const { shape, bounds } of measured) {
+        if (shape.id === reference.shape.id || shape.isLocked) continue
+        const dx = referenceCenter.x - bounds.center.x, dy = referenceCenter.y - bounds.center.y
+        if (Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6) this.updateShape({ id: shape.id, x: shape.x + dx, y: shape.y + dy })
+      }
+    })
   }
   getShapeGeometry(shape: CanvasShape): { bounds: CanvasBounds } { return { bounds: canvasBounds(0, 0, 2 * shape.props.scale, 2 * shape.props.scale) } }
   setCamera(camera: { x: number; y: number; z: number }): void { this.document.camera = { ...camera }; this.canvas.setViewportTransform([camera.z, 0, 0, camera.z, camera.x, camera.y]); this.viewportChanged(); this.persist() }
@@ -666,6 +684,7 @@ export class CanvasEditor {
           }
         })
         this.dragging = false
+        this.transforming = false
         return
       }
       const updates = objects.map(object => {
@@ -678,13 +697,17 @@ export class CanvasEditor {
       }).filter((v): v is NonNullable<typeof v> => !!v)
       this.run(() => { for (const update of updates) this.updateShape(update) })
       this.dragging = false
+      this.transforming = false
     })
     this.canvas.on('object:moving', event => {
       const started = !this.dragging
       this.dragging = true
+      this.transforming = true
       this.snapMovingTarget(event.target, event.e)
       if (started) this.emit(false)
     })
+    this.canvas.on('object:scaling', () => { if (!this.transforming) { this.transforming = true; this.emit(false) } })
+    this.canvas.on('object:rotating', () => { if (!this.transforming) { this.transforming = true; this.emit(false) } })
     this.canvas.on('text:editing:exited', event => {
       const id = this.objectIds.get(event.target)
       if (id) this.updateShape({ id, props: { richText: event.target.text } })

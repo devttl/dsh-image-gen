@@ -1,7 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FC } from 'react'
 import { createPortal } from 'react-dom'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Copy, Diamond, Download, Eraser, Frame, Hand, Hexagon, ImagePlus, Images, Maximize, Minus, MousePointer2, Palette, Pentagon, Pencil, Pill, Plus, RectangleHorizontal, Redo2, Scaling, Shapes, Star, StretchHorizontal, StretchVertical, Trash2, Triangle, Type, Undo2, X } from 'lucide-react'
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { blobToDataUrl } from '../browser-image-utils.js'
 import { readBooleanPreference, writeBooleanPreference } from '../ui-preferences.js'
 import { clearAttachmentCache, fetchAttachmentBlob } from '../image-cache.js'
@@ -14,7 +13,6 @@ import { CanvasEraseInFront, CanvasEraseTargetContext, notifyCanvasEraseClear, t
 import { CanvasEditor, CanvasEditorProvider, createShapeId, type CanvasAsset, type CanvasImageShape, type CanvasShape } from './fabric-editor.js'
 import { exportSelectedImagesAsPngZip, exportSelectedImagesToPsd } from './psd-export.js'
 
-const MAX_DISPLAY_SIDE = 380
 const GRID_GAP = 40
 const GRID_COLS = 3
 const STYLE_PANEL_COLLAPSED_KEY = 'dsh-ig-canvas-style-panel-collapsed'
@@ -32,11 +30,6 @@ export function restoreStudioTlCanvasSelections(): boolean {
   if (!mountedEditors.size) return false
   for (const editor of mountedEditors) editor.restorePersistedSelection()
   return true
-}
-function displaySizeOf(attachment: ImageAttachmentRef): { w: number; h: number } {
-  const width = attachment.width > 0 ? attachment.width : 512, height = attachment.height > 0 ? attachment.height : 512
-  const scale = MAX_DISPLAY_SIDE / Math.max(width, height)
-  return { w: Math.round(width * scale), h: Math.round(height * scale) }
 }
 function landedIdsOf(editor: CanvasEditor): Set<string> {
   return new Set(editor.store.allRecords().filter(record => record.typeName === 'shape' && record.type === 'image')
@@ -105,9 +98,11 @@ export async function landTlItems(editor: CanvasEditor, items: readonly TlLandin
         continue
       }
     }
-    const size = displaySizeOf(item.attachment), prompt = metaPromptOf(item.prompt)
+    const width = item.attachment.width > 0 ? item.attachment.width : 512
+    const height = item.attachment.height > 0 ? item.attachment.height : 512
+    const prompt = metaPromptOf(item.prompt)
     landed.push({ galleryId: item.galleryId, assetId, attachmentId: String(item.attachment.attachmentId), name: item.attachment.name ?? item.galleryId,
-      fromConversation: item.fromConversation === true, w: size.w, h: size.h,
+      fromConversation: item.fromConversation === true, w: width, h: height,
       ...(prompt ? { prompt } : {}), ...(item.provider ? { provider: item.provider } : {}), ...(item.model ? { model: item.model } : {}),
     })
   }
@@ -191,6 +186,12 @@ function normalizeColor(value: unknown): string {
   const raw = String(value ?? 'black').trim().toLowerCase()
   return COLOR_ALIASES[raw] ?? raw
 }
+function imagePixelSize(editor: CanvasEditor, shape: CanvasShape): { width: number; height: number } | undefined {
+  if (shape.type !== 'image' || !shape.props.assetId) return undefined
+  const asset = editor.getAsset(shape.props.assetId)
+  const width = Number(asset?.props.w), height = Number(asset?.props.h)
+  return Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0 ? { width: Math.round(width), height: Math.round(height) } : undefined
+}
 
 export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTarget | undefined; active?: boolean; toolbarHost?: HTMLElement | null }> = memo(function StudioTlCanvas({ lang = 'zh', editTarget, active = true, toolbarHost }) {
   const hostRef = useRef<HTMLDivElement | null>(null), elementRef = useRef<HTMLCanvasElement | null>(null)
@@ -234,6 +235,15 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
   const activeSize = SIZE_STYLES.reduce((best, candidate) => Math.abs(candidate[1] - activeStrokeWidth) < Math.abs(best[1] - activeStrokeWidth) ? candidate : best, SIZE_STYLES[0])[0]
   const currentPage = editor?.getPages().find(page => page.id === editor.getCurrentPageId()) ?? editor?.getPages()[0]
   const zoomPercent = Math.round((editor?.getZoomLevel() ?? 1) * 100)
+  const selectionPixelItems = selectedShapes.map(shape => ({ shape, size: editor ? imagePixelSize(editor, shape) : undefined })).filter(item => item.shape.type === 'image')
+  const selectionPixelBounds = editor?.getSelectionPageBounds()
+  const selectionPixelPosition = selectionPixelBounds && editor ? editor.pageToViewport(selectionPixelBounds.center) : undefined
+  const selectionPixelText = selectionPixelItems.length === 1 && selectionPixelItems[0]?.size
+    ? `${selectionPixelItems[0].size.width} × ${selectionPixelItems[0].size.height} px`
+    : undefined
+  const copyPixelSize = async (text: string): Promise<void> => {
+    try { await navigator.clipboard?.writeText(text); setNotice(text + (lang === 'en' ? ' copied' : ' 已复制')) } catch { setNotice(lang === 'en' ? 'Could not copy size' : '复制尺寸失败') }
+  }
   const onError = useCallback((error: unknown) => { console.error('[dsh-image-gen] Fabric canvas error:', error); setCanvasError(lang === 'en' ? 'Canvas failed to load. Your saved canvas data was left untouched; retry by reopening this view.' : '画布加载失败，已保留原有数据；请重新打开此视图重试。') }, [lang])
   useEffect(() => {
     if (!pageMenuOpen && !zoomMenuOpen && !shapeMenuOpen && !contextMenu) return
@@ -371,8 +381,7 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
           image.src = src
         })
         const naturalW = element.naturalWidth || 512, naturalH = element.naturalHeight || 512
-        const scale = Math.min(1, 360 / Math.max(naturalW, naturalH))
-        const w = Math.max(1, Math.round(naturalW * scale)), h = Math.max(1, Math.round(naturalH * scale))
+        const w = naturalW, h = naturalH
         const assetId = `asset:upload-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`
         const name = file.name || `image-${index + 1}`
         assets.push({ id: assetId, typeName: 'asset', type: 'image', meta: {}, props: { name, src, w: naturalW, h: naturalH, mimeType: file.type || 'image/png', isAnimated: file.type === 'image/gif', fileSize: file.size } })
@@ -433,8 +442,13 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         </div>
       </aside>
     )}
-    {selectedShapes.length >= 2 && (
-      <div className="dsh-ig-fabric-align-bar" role="toolbar" aria-label={text('对齐工具', 'Alignment tools')}>
+     {selectedShapes.length === 1 && selectionPixelText && selectionPixelPosition && !editor.isTransforming() && (
+       <button type="button" className="dsh-ig-fabric-pixel-size" style={{ left: Math.max(8, selectionPixelPosition.x), top: Math.max(8, selectionPixelPosition.y - 34) }} onClick={() => void copyPixelSize(selectionPixelText)} title={text('点击复制原图尺寸', 'Click to copy original pixel size')}>
+         {selectionPixelText}
+       </button>
+     )}
+     {selectedShapes.length >= 2 && (
+       <div className="dsh-ig-fabric-align-bar" role="toolbar" aria-label={text('对齐工具', 'Alignment tools')}>
         <span className="dsh-ig-fabric-align-label">{text('对齐', 'Align')}</span>
         <button type="button" title={text('左对齐', 'Align left')} aria-label={text('左对齐', 'Align left')} onClick={() => editor.alignSelection('left')}><AlignStartVertical size={16}/></button>
         <button type="button" title={text('水平居中', 'Align horizontal center')} aria-label={text('水平居中', 'Align horizontal center')} onClick={() => editor.alignSelection('centerX')}><AlignCenterVertical size={16}/></button>
@@ -447,8 +461,16 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         <button type="button" title={text('同宽（对齐参考层）', 'Match width')} aria-label={text('同宽', 'Match width')} onClick={() => editor.matchSelectionSize('width')}><StretchHorizontal size={16}/></button>
         <button type="button" title={text('同高（对齐参考层）', 'Match height')} aria-label={text('同高', 'Match height')} onClick={() => editor.matchSelectionSize('height')}><StretchVertical size={16}/></button>
         <button type="button" title={text('自动对齐（以最大图层为参考）', 'Auto align to largest layer')} aria-label={text('自动对齐', 'Auto align')} onClick={() => editor.autoAlignSelection()}><Scaling size={16}/></button>
-      </div>
-    )}
+       </div>
+     )}
+     {selectedShapes.length >= 2 && selectionPixelItems.length > 0 && !editor.isTransforming() && (
+       <aside className="dsh-ig-fabric-pixel-list" aria-label={text('选中图片尺寸', 'Selected image sizes')}>
+         <strong>{text(`已选中 ${selectedShapes.length} 个对象`, `${selectedShapes.length} objects selected`)}</strong>
+         {selectionPixelItems.map(({ shape, size }) => <button key={shape.id} type="button" disabled={!size} onClick={() => size && void copyPixelSize(`${size.width}x${size.height}`)}>
+           <span>{String(shape.meta.name ?? shape.id)}</span><em>{size ? `${size.width} × ${size.height} px` : text('尺寸未知', 'Size unknown')}</em>
+         </button>)}
+       </aside>
+     )}
     <div className="dsh-ig-fabric-rail" role="toolbar" aria-label={text('画布工具', 'Canvas tools')}>
       {TOOL_BUTTONS.slice(0, 3).map(([tool, Icon, title, enTitle]) => <button key={tool} type="button" title={tool === 'select' ? text('选择 · 右键打开菜单，按住 Alt 拖动可暂停吸附', 'Select · Right-click for menu, hold Alt to drag without snapping') : text(title, enTitle)} aria-label={text(title, enTitle)} aria-pressed={editor.getCurrentToolId() === tool} onClick={() => setTool(tool)}><Icon size={18}/></button>)}
       <button type="button" title={text('橡皮擦', 'Eraser')} aria-label={text('橡皮擦', 'Eraser')} aria-pressed={editor.getCurrentToolId() === 'erase'} onClick={() => setTool('erase')}><Eraser size={18}/></button>

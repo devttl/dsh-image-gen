@@ -44,6 +44,7 @@ describe('history images landing in the persistent canvas', () => {
     const c = canvas()
     expect(await landTlItems(c.editor, [image], () => true)).toBe(true)
     expect(c.shapes).toHaveLength(1)
+    expect(c.shapes[0].props).toMatchObject({ w: image.attachment.width, h: image.attachment.height })
     expect(c.shapes[0]).toMatchObject({ type: 'image', meta: { galleryId: image.galleryId, attachmentId: 'sha256:cat', prompt: 'a cat', provider: 'google', model: 'gemini-image', fromConversation: false } })
     expect([...c.assets.values()][0].props.src).toBe('data:image/png;base64,cG5n')
   })
