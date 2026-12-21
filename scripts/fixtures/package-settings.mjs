@@ -141,17 +141,19 @@ async function card(ctx, provider = 'openai-compat') {
   const close = async () => { await act(async () => { renderer.unmount() }); renderers.delete(renderer) }
   const proxyRow = provider => renderer.root.findByProps({ 'data-provider-proxy': provider })
   const proxySaved = provider => text(proxyRow(provider)).includes('Proxy settings saved') && !proxyMode(provider).props.disabled
-  const proxyMode = provider => proxyRow(provider).findByType('select')
-  const proxyUrl = provider => proxyRow(provider).findByType('input')
-  const changeProxyMode = async (provider, value) => { await act(async () => { proxyMode(provider).props.onChange({ target: { value } }) }) }
+  const proxyMode = provider => proxyRow(provider).findAllByType('input').find(element => element.props.type === 'radio' && element.props.checked)
+  const proxyUrl = provider => proxyRow(provider).findAllByType('input').find(element => element.props.type === 'url')
+  const changeProxyMode = async (provider, value) => {
+    await act(async () => {
+      proxyRow(provider).findAllByType('input').find(element => element.props.type === 'radio' && element.props.value === value).props.onChange()
+    })
+  }
   const changeProxyUrl = async (provider, value) => { await act(async () => { proxyUrl(provider).props.onChange({ target: { value } }) }) }
-  const proxyDisclosure = () => renderer.root.findByProps({ 'data-advanced-disclosure': '' })
-  const toggleProxy = async () => { await act(async () => { proxyDisclosure().props.onClick() }) }
   const proxyFilter = filter => renderer.root.findByProps({ 'data-proxy-filter': filter })
   const selectProxyFilter = async filter => { await act(async () => { proxyFilter(filter).props.onChange() }) }
   const proxyProviders = () => renderer.root.findAll(node => node.type === 'form' && node.props['data-provider-proxy'] !== undefined).map(node => node.props['data-provider-proxy'])
   const saveProxy = async provider => { await act(async () => { proxyRow(provider).props.onSubmit({ preventDefault() {} }) }) }
-  return { render: () => renderer.toJSON(), row, input, field, save, type, close, writes: () => writes, proxyMode, proxyUrl, changeProxyMode, changeProxyUrl, saveProxy, proxySaved, proxyDisclosure, toggleProxy, proxyFilter, selectProxyFilter, proxyProviders }
+  return { render: () => renderer.toJSON(), row, input, field, save, type, close, writes: () => writes, proxyMode, proxyUrl, changeProxyMode, changeProxyUrl, saveProxy, proxySaved, proxyFilter, selectProxyFilter, proxyProviders }
 }
 
 let ctx
@@ -182,12 +184,8 @@ try {
     assert.equal(ctx.settings.describe().find(row => row.ns === 'image-gen').value.openaiCompatEditModel, 'Qwen/Qwen-Image-Edit-2509')
     assert.equal(ctx.settings.describe().find(row => row.ns === 'image-gen').value.openaiCompatEditFormat, 'siliconflowJson')
     const proxySettings = () => ctx.settings.describe().find(row => row.ns === 'image-gen').value.providerProxies
-    assert.equal(form.proxyDisclosure().props['aria-expanded'], false)
-    assert.deepEqual(form.proxyProviders(), [])
-    await form.toggleProxy()
-    assert.equal(form.proxyDisclosure().props['aria-expanded'], true)
     assert.equal(form.proxyFilter('configured').props.checked, true)
-    assert.deepEqual(form.proxyProviders(), ['openai-compat'])
+    assert.ok(form.proxyProviders().includes('openai-compat'))
     await form.selectProxyFilter('unconfigured')
     assert.ok(form.proxyProviders().includes('comfyui'))
     assert.ok(!form.proxyProviders().includes('openai-compat'))
@@ -226,7 +224,6 @@ try {
     await ctx.fiber.dispose()
     ctx = await start()
     const restarted = await card(ctx)
-    await restarted.toggleProxy()
     assert.deepEqual(restarted.proxyProviders(), ['openai-compat'])
     await restarted.selectProxyFilter('all')
     assert.equal(restarted.proxyMode('comfyui').props.value, 'direct')

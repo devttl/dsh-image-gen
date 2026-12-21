@@ -10,7 +10,8 @@ describe('plugin version check', () => {
   })
 
   it('shows an update only when the registry version is newer', () => {
-    expect(hasVersionUpdate(makeVersionState('0.0.6'))).toBe(true)
+    const [major, minor, patch] = manifest.version.split('.').map(Number)
+    expect(hasVersionUpdate(makeVersionState(`${major}.${minor}.${patch + 1}`))).toBe(true)
     expect(hasVersionUpdate(makeVersionState(manifest.version))).toBe(false)
     expect(hasVersionUpdate(versionCheckError(new Error('offline')))).toBe(false)
   })
