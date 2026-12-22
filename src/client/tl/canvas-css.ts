@@ -15,7 +15,7 @@ export const CANVAS_CSS = String.raw`
 .dsh-ig-fabric-canvas .dsh-ig-fabric-context button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-context button kbd{font:inherit;font-size:12px;white-space:nowrap;opacity:.76}
  .dsh-ig-fabric-canvas .dsh-ig-fabric-context [role=separator]{height:1px;background:var(--ig-line);margin:5px -5px}
-.dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-size{position:absolute;z-index:40;display:inline-flex;align-items:center;height:26px;padding:0 9px;border:1px solid var(--ig-blue-line,#93b4ff);border-radius:7px;background:var(--ig-bg,#fff);color:var(--ig-blue,#2563eb);box-shadow:0 3px 12px rgba(15,23,42,.16);font-size:11px;font-weight:650;cursor:pointer;white-space:nowrap;transform:translateX(-50%)}
+.dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-size{position:absolute;z-index:40;display:inline-flex;align-items:center;height:1.9em;padding:0 .65em;border:1px solid var(--ig-blue-line,#93b4ff);border-radius:.55em;background:var(--ig-bg,#fff);color:var(--ig-blue,#2563eb);box-shadow:0 3px 12px rgba(15,23,42,.16);font-size:11px;font-weight:650;line-height:1;cursor:pointer;white-space:nowrap;transform:translateY(-100%);transform-origin:100% 100%}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-size:hover{background:#eff6ff}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-list{position:absolute;z-index:38;top:50%;right:68px;display:flex;flex-direction:column;gap:5px;width:210px;max-height:48%;overflow:auto;padding:10px;border:1px solid var(--ig-line,#e2e8f0);border-radius:10px;background:var(--ig-bg,#fff);color:var(--ig-fg,#1e293b);box-shadow:0 4px 18px rgba(15,23,42,.12)}
 .dsh-ig-fabric-canvas .dsh-ig-fabric-pixel-list strong{font-size:11px;color:var(--ig-fg-2,#64748b)}

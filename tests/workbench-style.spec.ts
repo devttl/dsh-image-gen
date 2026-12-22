@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { PLUGIN_STYLE } from '../src/client/plugin-style.js'
 import { STUDIO_STYLE } from '../src/client/studio-style.js'
 import { CANVAS_CSS } from '../src/client/tl/canvas-css.js'
+import { pixelLabelFontSize, pixelLabelLayout } from '../src/client/tl/studio-tl-canvas.js'
 
 const canvasSource = readFileSync(new URL('../src/client/tl/studio-tl-canvas.tsx', import.meta.url), 'utf8')
 const clientEntrySource = readFileSync(new URL('../src/client/index.tsx', import.meta.url), 'utf8')
@@ -111,6 +112,33 @@ describe('workbench styles (#130)', () => {
     expect(studioCanvasSource).toContain('editor.isTransforming()')
     expect(CANVAS_CSS).toContain('.dsh-ig-fabric-pixel-size')
     expect(CANVAS_CSS).toContain('.dsh-ig-fabric-pixel-list')
+    // The single-image label sits outside the image's top-right corner, aligned to its right edge.
+    expect(CANVAS_CSS).toContain('transform:translateY(-100%)')
+    expect(CANVAS_CSS).not.toContain('dsh-ig-fabric-pixel-size{position:absolute;z-index:40;display:inline-flex;align-items:center;height:26px;padding:0 9px;border:1px solid var(--ig-blue-line,#93b4ff);border-radius:7px;background:var(--ig-bg,#fff);color:var(--ig-blue,#2563eb);box-shadow:0 3px 12px rgba(15,23,42,.16);font-size:11px;font-weight:650;cursor:pointer;white-space:nowrap;transform:translateX(-50%)}')
+    expect(studioCanvasSource).toContain('pixelLabelLayout(zoom')
+  })
+
+  it('scales pixel label typography with canvas zoom within readable bounds', () => {
+    expect(pixelLabelFontSize(1)).toBe(11)
+    expect(pixelLabelFontSize(2)).toBe(22)
+    expect(pixelLabelFontSize(0.3)).toBe(9)
+    expect(pixelLabelFontSize(5)).toBe(24)
+    expect(pixelLabelFontSize(0.01)).toBeGreaterThanOrEqual(9)
+  })
+
+  it('anchors pixel label to the image top-right outside the image and aligns right edges', () => {
+    const layout = pixelLabelLayout(1, { x: 640, y: 200 }, 1000)
+    expect(layout.right).toBe(360)
+    expect(layout.top).toBe(194)
+    expect(layout.fontSize).toBe(11)
+    // The label's right edge matches the image right edge at every zoom/pan.
+    expect(pixelLabelLayout(2, { x: 500, y: 300 }, 1000).right).toBe(500)
+    expect(pixelLabelLayout(0.5, { x: 900, y: 100 }, 1000).right).toBe(100)
+  })
+
+  it('clamps the label to remain visible when the image right edge is near the viewport edge', () => {
+    expect(pixelLabelLayout(1, { x: 1200, y: 100 }, 1000).right).toBe(8)
+    expect(pixelLabelLayout(1, { x: 1000, y: 100 }, 1000).right).toBe(8)
   })
 
   it('does not cap newly landed or imported images to a display-side limit', () => {

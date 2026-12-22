@@ -192,6 +192,22 @@ function imagePixelSize(editor: CanvasEditor, shape: CanvasShape): { width: numb
   const width = Number(asset?.props.w), height = Number(asset?.props.h)
   return Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0 ? { width: Math.round(width), height: Math.round(height) } : undefined
 }
+/** Screen-space font size for the floating size label: follows canvas zoom, clamped to stay legible. */
+export function pixelLabelFontSize(zoom: number): number {
+  return Math.round(Math.min(24, Math.max(9, 11 * zoom)))
+}
+/** Place the label just above the image's top-right corner, right edges aligned. */
+export function pixelLabelLayout(zoom: number, imageTopRight: { x: number; y: number }, viewportWidth: number, gap = 6): { fontSize: number; right: number; top: number } {
+  const fontSize = pixelLabelFontSize(zoom)
+  // CSS draws the label upward from `top` (translateY(-100%)). Keep it inside
+  // the viewport when the image's top edge is near the top of the screen.
+  const labelHeight = Math.round(fontSize * 1.9) + 2
+  return {
+    fontSize,
+    right: Math.round(Math.max(8, viewportWidth - imageTopRight.x)),
+    top: Math.round(Math.max(labelHeight + 4, imageTopRight.y - gap)),
+  }
+}
 
 export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTarget | undefined; active?: boolean; toolbarHost?: HTMLElement | null }> = memo(function StudioTlCanvas({ lang = 'zh', editTarget, active = true, toolbarHost }) {
   const hostRef = useRef<HTMLDivElement | null>(null), elementRef = useRef<HTMLCanvasElement | null>(null)
@@ -234,10 +250,16 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
   const activeStrokeWidth = Number(primaryShape?.props.strokeWidth ?? instanceStyles.size ?? 3)
   const activeSize = SIZE_STYLES.reduce((best, candidate) => Math.abs(candidate[1] - activeStrokeWidth) < Math.abs(best[1] - activeStrokeWidth) ? candidate : best, SIZE_STYLES[0])[0]
   const currentPage = editor?.getPages().find(page => page.id === editor.getCurrentPageId()) ?? editor?.getPages()[0]
-  const zoomPercent = Math.round((editor?.getZoomLevel() ?? 1) * 100)
+  const zoom = editor?.getZoomLevel() ?? 1
+  const zoomPercent = Math.round(zoom * 100)
   const selectionPixelItems = selectedShapes.map(shape => ({ shape, size: editor ? imagePixelSize(editor, shape) : undefined })).filter(item => item.shape.type === 'image')
   const selectionPixelBounds = editor?.getSelectionPageBounds()
-  const selectionPixelPosition = selectionPixelBounds && editor ? editor.pageToViewport(selectionPixelBounds.center) : undefined
+  const selectionPixelTopRight = selectionPixelBounds && editor
+    ? editor.pageToViewport({ x: selectionPixelBounds.maxX, y: selectionPixelBounds.minY })
+    : undefined
+  const selectionPixelLabel = selectionPixelTopRight && editor
+    ? pixelLabelLayout(zoom, selectionPixelTopRight, editor.getViewportScreenBounds().w)
+    : undefined
   const selectionPixelText = selectionPixelItems.length === 1 && selectionPixelItems[0]?.size
     ? `${selectionPixelItems[0].size.width} × ${selectionPixelItems[0].size.height} px`
     : undefined
@@ -442,8 +464,8 @@ export const StudioTlCanvas: FC<{ lang?: 'zh' | 'en'; editTarget?: CanvasEraseTa
         </div>
       </aside>
     )}
-     {selectedShapes.length === 1 && selectionPixelText && selectionPixelPosition && !editor.isTransforming() && (
-       <button type="button" className="dsh-ig-fabric-pixel-size" style={{ left: Math.max(8, selectionPixelPosition.x), top: Math.max(8, selectionPixelPosition.y - 34) }} onClick={() => void copyPixelSize(selectionPixelText)} title={text('点击复制原图尺寸', 'Click to copy original pixel size')}>
+     {selectedShapes.length === 1 && selectionPixelText && selectionPixelLabel && !editor.isTransforming() && (
+       <button type="button" className="dsh-ig-fabric-pixel-size" style={{ right: selectionPixelLabel.right, top: selectionPixelLabel.top, fontSize: selectionPixelLabel.fontSize }} onClick={() => void copyPixelSize(selectionPixelText)} title={text('点击复制原图尺寸', 'Click to copy original pixel size')}>
          {selectionPixelText}
        </button>
      )}
