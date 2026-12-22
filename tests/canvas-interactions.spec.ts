@@ -9,7 +9,10 @@ vi.mock('fabric', async original => {
     constructor(_element?: HTMLCanvasElement, options: Record<string, unknown> = {}) {
       super()
       Object.assign(this, options)
+      this.wrapperEl = { parentElement: { parentElement: { focus: vi.fn(), style: {} } } }
     }
+    wrapperEl: any
+    viewportTransform = [1, 0, 0, 1, 0, 0]
     getZoom = () => 1
     getActiveObject = () => undefined
     findTarget = vi.fn(() => undefined)
@@ -19,6 +22,7 @@ vi.mock('fabric', async original => {
     moveObjectTo = vi.fn()
     remove = vi.fn()
     clear = vi.fn()
+    setViewportTransform = vi.fn((transform: number[]) => { this.viewportTransform = transform })
     add(object: InstanceType<typeof Rect>) { object.setCoords() }
   }
   return { ...fabric, Canvas: Surface }
@@ -47,6 +51,32 @@ describe('canvas interactions', () => {
     ;(editor.canvas.findTarget as ReturnType<typeof vi.fn>).mockReturnValue({ target })
     expect(editor.getShapeIdAtEvent({} as MouseEvent)).toBe('b')
     expect(editor.canvas.findTarget).toHaveBeenCalledOnce()
+  })
+
+  it('coalesces hand-pan notifications to one per frame and flushes on release', async () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback))
+    vi.stubGlobal('cancelAnimationFrame', () => { frames.length = 0 })
+    try {
+      const editor = await setup()
+      const listener = vi.fn()
+      editor.subscribe(listener)
+      editor.setCurrentTool('hand')
+      listener.mockClear()
+      const events = (editor.canvas as any)
+      events.fire('mouse:down', { e: { button: 0 }, viewportPoint: { x: 10, y: 10 } })
+      for (let step = 1; step <= 5; step++) events.fire('mouse:move', { viewportPoint: { x: 10 + step, y: 10 + step } })
+      // Five pointer samples inside one frame must not re-render five times.
+      expect(listener).not.toHaveBeenCalled()
+      expect(frames).toHaveLength(1)
+      frames.shift()!(0)
+      expect(listener).toHaveBeenCalledOnce()
+      events.fire('mouse:up', { viewportPoint: { x: 15, y: 15 } })
+      expect(listener).toHaveBeenCalledTimes(2)
+      expect((editor as any).document.camera).toMatchObject({ x: 5, y: 5 })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('snaps from current pointer coordinates, holds without oscillation and releases without drift', async () => {

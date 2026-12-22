@@ -49,6 +49,48 @@ export interface CanvasBounds {
 export function canvasBounds(x: number, y: number, w: number, h: number): CanvasBounds {
   return { x, y, w, h, width: w, height: h, minX: x, minY: y, maxX: x + w, maxY: y + h, center: { x: x + w / 2, y: y + h / 2 } }
 }
+/**
+ * Copy for history and persistence snapshots.
+ *
+ * Shapes and pages are copied because editing mutates them in place, while image
+ * assets are shared by reference: an asset carries the full image source (often
+ * multi-megabyte base64) and is only ever replaced wholesale, never edited in
+ * place. Sharing keeps a deep undo stack on an image canvas from duplicating
+ * every payload on each edit. Mutating an asset in place would corrupt older
+ * snapshots, so writes must go through createAssets/deleteAssets.
+ */
+export function snapshotDocument(document: CanvasDocument): CanvasDocument {
+  return {
+    ...document,
+    shapes: document.shapes.map(shape => ({ ...shape, meta: { ...shape.meta }, props: { ...shape.props } })),
+    pages: document.pages.map(page => ({ ...page })),
+    assets: [...document.assets],
+  }
+}
+/**
+ * Cheap change detector for documents that may inline hundreds of megabytes of
+ * image sources. Deep-comparing or JSON-stringifying the whole document costs as
+ * much as the payload itself, so asset sources are represented by their length
+ * and two short probes instead of their full text.
+ */
+export function documentSignature(document: CanvasDocument): string {
+  const probe = (src: string | null): string => {
+    if (src === null) return 'null'
+    const middle = Math.floor(src.length / 2)
+    return `${src.length}:${src.slice(0, 24)}:${src.slice(middle - 12, middle + 12)}:${src.slice(-24)}`
+  }
+  return JSON.stringify([
+    document.currentPageId ?? '',
+    // Shape props are serialized in full: they are small (geometry, crop, path)
+    // and a drawing or crop change must be detected. Only asset sources — the
+    // multi-megabyte part — are reduced to a probe.
+    document.shapes.map(shape => [shape.id, shape.parentId, shape.x, shape.y, shape.rotation, shape.opacity, shape.isLocked, shape.index, shape.type, shape.props]),
+    document.assets.map(asset => [asset.id, asset.props.name, asset.props.w, asset.props.h, asset.props.mimeType, asset.props.isAnimated, asset.props.fileSize, probe(asset.props.src)]),
+    document.pages.map(page => [page.id, page.name]),
+    document.selectedShapeIds ?? [],
+    document.camera ?? null,
+  ])
+}
 export const createShapeId = (id: string = globalThis.crypto.randomUUID()): CanvasShapeId => `shape:${id}`
 export const DefaultColorStyle = 'color'
 export const DefaultDashStyle = 'dash'

@@ -1,4 +1,4 @@
-import type { CanvasAsset, CanvasDocument, CanvasPage, CanvasShape } from './canvas-model.js'
+import { snapshotDocument, type CanvasAsset, type CanvasDocument, type CanvasPage, type CanvasShape } from './canvas-model.js'
 
 export const CANVAS_DATABASE_NAME = 'dsh-image-gen-workbench-fabric-v1'
 export const LEGACY_CANVAS_DATABASE_NAME = 'TLDRAW_DOCUMENT_v2dsh-image-gen-workbench-v1'
@@ -389,7 +389,10 @@ interface ChangeMessage { type: 'canvas-document'; sourceId?: string; nonce: str
 function deliver(document: CanvasDocument, sourceId?: string): void {
   for (const subscription of [...subscriptions]) {
     if (sourceId !== undefined && sourceId === subscription.sourceId) continue
-    try { subscription.listener(structuredClone(document)) }
+    // Shape/page records are copied so one subscriber cannot mutate another's
+    // view, while the inlined image payloads stay shared: a full deep clone here
+    // duplicates every multi-megabyte source on each cross-canvas delivery.
+    try { subscription.listener(snapshotDocument(document)) }
     catch (error) { console.error('Canvas document subscriber failed', error) }
   }
 }
@@ -430,7 +433,10 @@ function startNotifications(): void {
  */
 export async function saveCanvasDocument(document: CanvasDocument, sourceId?: string): Promise<void> {
   assertDocument(document)
-  const snapshot = structuredClone(document)
+  // The inlined image sources dominate a canvas document; IndexedDB already
+  // clones on put(), so a second deep clone here just doubles peak memory on
+  // every save. snapshotDocument copies the mutable shape/page records only.
+  const snapshot = snapshotDocument(document)
   const db = (await openDatabase(CANVAS_DATABASE_NAME))!
   try {
     const tx = db.transaction(STORE, 'readwrite')

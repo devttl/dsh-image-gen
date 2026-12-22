@@ -1,6 +1,6 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react'
 import { ActiveSelection, Canvas, Ellipse, FabricImage, FabricObject, Group, IText, Line, Path, PencilBrush, Point, Polygon, Rect, StaticCanvas, Textbox, util } from 'fabric'
-import { canvasBounds, createShapeId, type CanvasAsset, type CanvasAssetId, type CanvasBounds, type CanvasCreateShape, type CanvasDocument, type CanvasPage, type CanvasShape, type CanvasShapeId } from './canvas-model.js'
+import { canvasBounds, createShapeId, documentSignature, snapshotDocument, type CanvasAsset, type CanvasAssetId, type CanvasBounds, type CanvasCreateShape, type CanvasDocument, type CanvasPage, type CanvasShape, type CanvasShapeId } from './canvas-model.js'
 import { loadCanvasDocument, saveCanvasDocument, subscribeCanvasDocument } from './canvas-persistence.js'
 import { findAlphaBounds, type NormalizedAlphaBounds } from './image-alpha-bounds.js'
 export * from './canvas-model.js'
@@ -106,6 +106,7 @@ export class CanvasEditor {
   private erasing = false
   private previewObject: FabricObject | null = null
   private previewVersion = 0
+  private viewportFrame: number | undefined = undefined
   private snapGuides: Array<{ axis: 'x' | 'y'; position: number; start: number; end: number }> = []
   private activeSnap: { x?: Snap | undefined; y?: Snap | undefined } = {}
   private snapDragAnchor: { target: FabricObject; pointer: Point; left: number; top: number } | null = null
@@ -128,7 +129,7 @@ export class CanvasEditor {
   async initialize(): Promise<void> {
     const document = await loadCanvasDocument()
     if (this.disposed) return
-    this.document = copy(document)
+    this.document = snapshotDocument(document)
     this.pageId = document.pages.some(page => page.id === document.currentPageId) ? document.currentPageId! : document.pages[0]?.id ?? 'page:main'
     this.selectedIds = (document.selectedShapeIds ?? []).filter(id => this.getShape(id)?.parentId === this.pageId)
     if (this.selectedIds.length !== (document.selectedShapeIds ?? []).length) this.document.selectedShapeIds = [...this.selectedIds]
@@ -141,8 +142,10 @@ export class CanvasEditor {
     if (this.disposed) return
     this.persistenceReady = true
     this.stopStorage = subscribeCanvasDocument(next => {
-      if (this.disposed || JSON.stringify(next) === JSON.stringify(this.document)) return
-      this.document = copy(next)
+      // Signatures, not full serialization: a canvas with inlined originals can
+      // be far too large to stringify twice on every cross-tab notification.
+      if (this.disposed || documentSignature(next) === documentSignature(this.document)) return
+      this.document = snapshotDocument(next)
       if (next.pages.some(page => page.id === next.currentPageId)) this.pageId = next.currentPageId!
       else if (!next.pages.some(page => page.id === this.pageId)) this.pageId = next.pages[0]?.id ?? 'page:main'
       if (next.camera && Number.isFinite(next.camera.x) && Number.isFinite(next.camera.y) && Number.isFinite(next.camera.z) && next.camera.z > 0) {
@@ -173,7 +176,7 @@ export class CanvasEditor {
     if (this.persistTimer !== undefined) clearTimeout(this.persistTimer)
     this.persistTimer = setTimeout(() => {
       this.persistTimer = undefined
-      const snapshot = copy(this.document)
+      const snapshot = snapshotDocument(this.document)
       this.saveQueue = this.saveQueue.then(() => saveCanvasDocument(snapshot, this.id)).then(() => {
         this.persistenceStatusListener(null)
       }).catch(error => {
@@ -184,7 +187,7 @@ export class CanvasEditor {
   }
   private remember(): void {
     if (this.transaction || this.history.state === 'paused' || this.replaying) return
-    this.undoStack.push(copy(this.document))
+    this.undoStack.push(snapshotDocument(this.document))
     if (this.undoStack.length > 60) this.undoStack.shift()
     this.redoStack = []
   }
@@ -201,7 +204,7 @@ export class CanvasEditor {
     if (this.history.state === 'paused') return
     const next = from.pop()
     if (!next) return
-    to.push(copy(this.document)); this.replaying = true
+    to.push(snapshotDocument(this.document)); this.replaying = true
     try {
       this.document = next; this.pageId = next.currentPageId ?? next.pages[0]!.id
       this.selectNone(); this.reflectAll(); this.emit(true); this.persist()
@@ -250,7 +253,14 @@ export class CanvasEditor {
   getAssets(): CanvasAsset[] { return this.document.assets }
   createAssets(assets: CanvasAsset[]): void {
     this.remember()
-    for (const asset of assets) { const i = this.document.assets.findIndex(a => a.id === asset.id); if (i < 0) this.document.assets.push(copy(asset)); else this.document.assets[i] = copy(asset) }
+    // Assets hold the full inlined image source. A structuredClone here would
+    // duplicate every payload (and again for the undo snapshot); copying the
+    // mutable records keeps the caller's object from aliasing ours.
+    for (const asset of assets) {
+      const stored: CanvasAsset = { ...asset, meta: { ...asset.meta }, props: { ...asset.props } }
+      const i = this.document.assets.findIndex(a => a.id === asset.id)
+      if (i < 0) this.document.assets.push(stored); else this.document.assets[i] = stored
+    }
     this.persist(); this.emit(true)
   }
   deleteAssets(assets: CanvasAsset[]): void { this.document.assets = this.document.assets.filter(asset => !assets.some(a => a.id === asset.id)); this.persist(); this.emit(true) }
@@ -490,10 +500,32 @@ export class CanvasEditor {
     this.viewportChanged(); this.persist()
   }
   resize(width: number, height: number): void { this.canvas.setDimensions({ width: Math.max(1, width), height: Math.max(1, height) }); this.viewportChanged() }
-  private viewportChanged(): void {
+  private viewportChanged(notify: 'now' | 'frame' = 'now'): void {
     const container = this.canvas.wrapperEl.parentElement?.parentElement
     if (container) { const z = this.getZoomLevel(), v = this.canvas.viewportTransform; container.style.backgroundSize = `${24 * z}px ${24 * z}px`; container.style.backgroundPosition = `${v[4]}px ${v[5]}px` }
-    this.canvas.requestRenderAll(); this.emit(false)
+    this.canvas.requestRenderAll()
+    if (notify === 'now') { this.flushViewportNotify(); return }
+    // Hand/wheel panning fires at pointer frequency, sometimes more than once
+    // per display frame. Fabric repaints on its own; the store notification only
+    // moves React-rendered overlays and the zoom readout, so coalesce bursts
+    // into at most one notification per frame instead of re-rendering the whole
+    // toolbar for every pointer sample.
+    // Without a display loop (tests, non-browser hosts) fall back to immediate
+    // delivery so callers never depend on a frame that will never arrive.
+    if (typeof requestAnimationFrame !== 'function') { this.emit(false); return }
+    if (this.viewportFrame !== undefined) return
+    this.viewportFrame = requestAnimationFrame(() => {
+      this.viewportFrame = undefined
+      if (!this.disposed) this.emit(false)
+    })
+  }
+  /** Deliver any coalesced viewport notification immediately (e.g. on mouse-up). */
+  private flushViewportNotify(): void {
+    if (this.viewportFrame !== undefined && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.viewportFrame)
+    }
+    this.viewportFrame = undefined
+    this.emit(false)
   }
   private removeObject(id: string): void { this.renderVersions.set(id, (this.renderVersions.get(id) ?? 0) + 1); const object = this.objects.get(id); if (object) { this.reflecting = true; this.canvas.remove(object); this.reflecting = false; this.objects.delete(id) } }
   private reflectAll(): void {
@@ -730,10 +762,15 @@ export class CanvasEditor {
     })
     this.canvas.on('mouse:wheel', event => {
       const e = event.e; e.preventDefault(); e.stopPropagation()
-      if (e.ctrlKey || e.metaKey) this.canvas.zoomToPoint(event.viewportPoint, Math.max(0.02, Math.min(8, this.getZoomLevel() * Math.pow(0.998, e.deltaY))))
+      const zooming = e.ctrlKey || e.metaKey
+      if (zooming) this.canvas.zoomToPoint(event.viewportPoint, Math.max(0.02, Math.min(8, this.getZoomLevel() * Math.pow(0.998, e.deltaY))))
       else this.canvas.relativePan(new Point(-e.deltaX, -e.deltaY))
       this.document.camera = { x: this.canvas.viewportTransform[4]!, y: this.canvas.viewportTransform[5]!, z: this.getZoomLevel() }
-      this.viewportChanged(); this.persist()
+      // Zooming needs an immediate repaint of the zoom readout; panning only
+      // moves the canvas, so coalesce its subscriber notifications instead of
+      // re-rendering the toolbar once per wheel tick.
+      this.viewportChanged(zooming ? 'now' : 'frame')
+      this.persist()
     })
     this.canvas.on('mouse:down', event => {
       const e = event.e as MouseEvent
@@ -760,7 +797,7 @@ export class CanvasEditor {
       if (this.erasing) { this.eraseAt(event.scenePoint); return }
       if (this.panStart) {
         const { point, transform } = this.panStart
-        this.canvas.setViewportTransform([transform[0]!, 0, 0, transform[3]!, transform[4]! + event.viewportPoint.x - point.x, transform[5]! + event.viewportPoint.y - point.y]); this.viewportChanged()
+        this.canvas.setViewportTransform([transform[0]!, 0, 0, transform[3]!, transform[4]! + event.viewportPoint.x - point.x, transform[5]! + event.viewportPoint.y - point.y]); this.viewportChanged('frame')
         return
       }
       if (this.gestureStart) this.updateGesturePreview(event.scenePoint)
@@ -771,7 +808,7 @@ export class CanvasEditor {
       this.clearSnapGuides()
       if (this.panStart) {
         this.panStart = null; this.canvas.selection = this.tool === 'select'; this.canvas.skipTargetFind = this.tool !== 'select'
-        this.document.camera = { x: this.canvas.viewportTransform[4]!, y: this.canvas.viewportTransform[5]!, z: this.getZoomLevel() }; this.persist(); return
+        this.document.camera = { x: this.canvas.viewportTransform[4]!, y: this.canvas.viewportTransform[5]!, z: this.getZoomLevel() }; this.persist(); this.flushViewportNotify(); return
       }
       const start = this.gestureStart; this.gestureStart = null
       if (start) {
@@ -979,7 +1016,7 @@ export class CanvasEditor {
     if (this.persistTimer !== undefined) {
       clearTimeout(this.persistTimer); this.persistTimer = undefined
       if (this.persistenceReady) {
-        const snapshot = copy(this.document)
+        const snapshot = snapshotDocument(this.document)
         this.saveQueue = this.saveQueue.then(() => saveCanvasDocument(snapshot, this.id)).then(() => {
           this.persistenceStatusListener(null)
         }).catch(error => {
