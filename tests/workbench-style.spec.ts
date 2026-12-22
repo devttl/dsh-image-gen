@@ -120,6 +120,20 @@ describe('workbench styles (#130)', () => {
     expect(canvasSource).toContain('w: width, h: height')
   })
 
+  it('supports dropping local image files onto the gallery', () => {
+    const gallerySource = readFileSync(new URL('../src/client/gallery-view.tsx', import.meta.url), 'utf8')
+    expect(gallerySource).toContain('handleGalleryDragEnter')
+    expect(gallerySource).toContain('onDrop={handleGalleryDrop}')
+    expect(gallerySource).toContain("event.dataTransfer.types.includes('Files')")
+    expect(gallerySource).toContain('dsh-ig-gallery-drop-overlay')
+    expect(PLUGIN_STYLE).toContain('.dsh-ig-gallery-drop-overlay')
+  })
+
+  it('allows up to 100 images per gallery import batch', () => {
+    const gallerySource = readFileSync(new URL('../src/client/gallery-view.tsx', import.meta.url), 'utf8')
+    expect(gallerySource).toContain('.slice(0, 100)')
+  })
+
   it('centers the settings title and keeps proxy mode radios beside Save', () => {
     expect(PLUGIN_STYLE).toContain('.dsh-ig-settings-title-row{display:flex;align-items:center;gap:12px;min-width:0;padding-top:1px;margin-left:auto;margin-right:0}')
     expect(clientEntrySource).toContain('className="dsh-ig-proxy-mode-group" role="radiogroup"')

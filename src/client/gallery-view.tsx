@@ -3,7 +3,7 @@
  * Fully i18n-reactive (Chinese & English) with modular tabs, multi-dimensional filters,
  * responsive image grid, and placeholder routes.
  */
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useState, useMemo, useRef, type FC, type MouseEvent } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useState, useMemo, useRef, type DragEvent, type FC, type MouseEvent } from 'react'
 import type { ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attachment'
 import { DELETE_ROUTE, IMPORT_ROUTE, STORAGE_STATS_ROUTE, ZIP_CANCEL_ROUTE, ZIP_PROGRESS_ROUTE, ZIP_ROUTE, imageUrlFor, previewUrlFor, thumbUrlFor, vaultUrlFor, type ImageProvider } from '../shared.js'
 import {
@@ -327,6 +327,8 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   }
 
   const [importing, setImporting] = useState(false)
+  const [galleryDragActive, setGalleryDragActive] = useState(false)
+  const galleryDragDepthRef = useRef(0)
   const importInputRef = useRef<HTMLInputElement | null>(null)
 
   const importImages = async (files: FileList | null): Promise<void> => {
@@ -335,7 +337,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
     const picked = all
       .map(file => ({ file, mediaType: imageMediaTypeOf(file) }))
       .filter((entry): entry is { file: File; mediaType: string } => entry.mediaType !== undefined)
-      .slice(0, 8)
+      .slice(0, 100)
     if (picked.length === 0) {
       showToast(t('importFailed'))
       return
@@ -401,6 +403,36 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
     } finally {
       setImporting(false)
     }
+  }
+
+  const handleGalleryDragEnter = (event: DragEvent<HTMLDivElement>): void => {
+    if (activeTab !== 'gallery' || !event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    event.stopPropagation()
+    galleryDragDepthRef.current += 1
+    setGalleryDragActive(true)
+  }
+  const handleGalleryDragOver = (event: DragEvent<HTMLDivElement>): void => {
+    if (activeTab !== 'gallery' || !event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'copy'
+    setGalleryDragActive(true)
+  }
+  const handleGalleryDragLeave = (event: DragEvent<HTMLDivElement>): void => {
+    if (activeTab !== 'gallery' || !event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    event.stopPropagation()
+    galleryDragDepthRef.current = Math.max(0, galleryDragDepthRef.current - 1)
+    if (galleryDragDepthRef.current === 0) setGalleryDragActive(false)
+  }
+  const handleGalleryDrop = (event: DragEvent<HTMLDivElement>): void => {
+    if (activeTab !== 'gallery' || !event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    event.stopPropagation()
+    galleryDragDepthRef.current = 0
+    setGalleryDragActive(false)
+    void importImages(event.dataTransfer.files)
   }
 
   const useInspirationPrompt = useCallback((prompt: string) => {
@@ -1297,7 +1329,15 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   })
 
   return (
-    <div className={`dsh-ig-gallery-page${inSidebar ? ' dsh-ig-page-in-sidebar' : ''}`} data-conversation-composer-overlay="">
+    <div
+      className={`dsh-ig-gallery-page${inSidebar ? ' dsh-ig-page-in-sidebar' : ''}${galleryDragActive ? ' is-gallery-drag-active' : ''}`}
+      data-conversation-composer-overlay=""
+      onDragEnter={handleGalleryDragEnter}
+      onDragOver={handleGalleryDragOver}
+      onDragLeave={handleGalleryDragLeave}
+      onDrop={handleGalleryDrop}
+    >
+      {galleryDragActive && <div className="dsh-ig-gallery-drop-overlay" aria-hidden="true"><Upload size={24} /><strong>{t('importDropHint')}</strong></div>}
       {/* 1. Top Navigation Tabs */}
       {showTabBar && <header className="dsh-ig-studio-tabs-bar">
         <button
