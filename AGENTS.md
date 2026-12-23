@@ -64,9 +64,9 @@ pnpm install
   React 18 internals and crashes.
 - Client UI strings go through `plugin-i18n.ts` in both `zh` and `en`.
 - User-facing errors should name the concrete cause and the next action.
-- Canvas performance matters: images are inlined as base64 data URLs, so avoid deep-cloning whole
-  documents on hot paths (`snapshotDocument` shares payloads on purpose; see
-  `src/client/tl/canvas-model.ts`).
+- Canvas performance matters: persisted canvas documents keep image bytes in a dedicated blob store
+  (`canvas-asset-store.ts`) and only metadata inline; in memory `snapshotDocument` copies records
+  but shares the large source strings. Avoid deep-cloning whole documents on hot paths.
 - Tests are behavioural: assert the result or the emitted markup, not internals.
 - Do not commit `lib/`, `node_modules/`, `*.tgz`, or the local cache directories
   (`.npm-cache-publish*`, `.acl-recovery`).
