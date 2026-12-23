@@ -1,4 +1,5 @@
 import { snapshotDocument, type CanvasAsset, type CanvasDocument, type CanvasPage, type CanvasShape } from './canvas-model.js'
+import { closeCanvasAssetDatabases, hydrateDocumentAssets, isCanvasAssetKey, pruneCanvasAssetBlobs, storeCanvasAssetSource } from './canvas-asset-store.js'
 
 export const CANVAS_DATABASE_NAME = 'dsh-image-gen-workbench-fabric-v1'
 export const LEGACY_CANVAS_DATABASE_NAME = 'TLDRAW_DOCUMENT_v2dsh-image-gen-workbench-v1'
@@ -360,25 +361,31 @@ async function migrateLegacy(): Promise<CanvasDocument> {
 /** Loads once from tldraw only when the independent Fabric document is absent. */
 export async function loadCanvasDocument(): Promise<CanvasDocument> {
   const db = (await openDatabase(CANVAS_DATABASE_NAME))!
+  let result: CanvasDocument
   try {
     const existing = await readDocument(db)
-    if (existing) return existing
-    const migrated = await migrateLegacy()
-    // Another tab may have saved while assets were being decoded. First writer
-    // wins migration; never overwrite a newer independent document with it.
-    const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
-    const request = store.get(DOCUMENT_KEY)
-    let result = migrated, invalid: unknown
-    request.onsuccess = () => {
-      if (request.result === undefined) store.put(migrated, DOCUMENT_KEY)
-      else {
-        try { assertDocument(request.result); result = request.result }
-        catch (error) { invalid = error; tx.abort() }
+    if (existing) result = existing
+    else {
+      const migrated = await migrateLegacy()
+      // Another tab may have saved while assets were being decoded. First writer
+      // wins migration; never overwrite a newer independent document with it.
+      const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
+      const request = store.get(DOCUMENT_KEY)
+      let migratedResult = migrated, invalid: unknown
+      request.onsuccess = () => {
+        if (request.result === undefined) store.put(migrated, DOCUMENT_KEY)
+        else {
+          try { assertDocument(request.result); migratedResult = request.result }
+          catch (error) { invalid = error; tx.abort() }
+        }
       }
+      try { result = await transactionResult(tx, () => migratedResult) }
+      catch (error) { throw invalid ?? error }
     }
-    try { return await transactionResult(tx, () => result) }
-    catch (error) { throw invalid ?? error }
   } finally { db.close() }
+  // Stored documents reference asset blobs by key; legacy documents inline their
+  // data URLs. Hydrate keys so the editor always works with renderable sources.
+  return hydrateDocumentAssets(result)
 }
 
 interface Subscription { listener: (document: CanvasDocument) => void; sourceId?: string }
@@ -433,17 +440,24 @@ function startNotifications(): void {
  */
 export async function saveCanvasDocument(document: CanvasDocument, sourceId?: string): Promise<void> {
   assertDocument(document)
-  // The inlined image sources dominate a canvas document; IndexedDB already
-  // clones on put(), so a second deep clone here just doubles peak memory on
-  // every save. snapshotDocument copies the mutable shape/page records only.
+  // Persist image bytes as blobs addressed by key; the document record stays
+  // small and autosaves no longer rewrite every image payload.
   const snapshot = snapshotDocument(document)
+  for (const asset of snapshot.assets) {
+    if (asset.props.src !== null) asset.props.src = await storeCanvasAssetSource(asset.id, asset.props.src)
+  }
+  // Drop blobs that no longer have an owner (image deleted, erased, replaced).
+  void pruneCanvasAssetBlobs(snapshot.assets.flatMap(asset => asset.props.src !== null && isCanvasAssetKey(asset.props.src) ? [asset.props.src] : []))
+  // Live subscribers still hold in-memory data URLs; deliver the renderable
+  // document rather than the keyed persistence record.
+  const live = snapshotDocument(document)
   const db = (await openDatabase(CANVAS_DATABASE_NAME))!
   try {
     const tx = db.transaction(STORE, 'readwrite')
     tx.objectStore(STORE).put(snapshot, DOCUMENT_KEY)
     await transactionResult(tx, () => undefined)
   } finally { db.close() }
-  deliver(snapshot, sourceId)
+  deliver(live, sourceId)
   // A writer need not have a subscription. A short-lived sender also avoids
   // keeping the Node/browser event loop alive after the last reader disposes.
   if (typeof BroadcastChannel !== 'undefined') {
@@ -467,6 +481,7 @@ export function subscribeCanvasDocument(listener: (document: CanvasDocument) => 
     if (!subscriptions.size) {
       channel?.close(); channel = undefined
       if (fallbackListening) { window.removeEventListener('storage', onStorage); fallbackListening = false }
+      void closeCanvasAssetDatabases()
     }
   }
 }

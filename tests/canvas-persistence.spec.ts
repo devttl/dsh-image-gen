@@ -1,5 +1,58 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { convertLegacyCanvas, loadCanvasDocument } from '../src/client/tl/canvas-persistence.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CANVAS_DATABASE_NAME, convertLegacyCanvas, loadCanvasDocument, saveCanvasDocument } from '../src/client/tl/canvas-persistence.js'
+import { CANVAS_ASSET_DATABASE_NAME, closeCanvasAssetDatabases, isCanvasAssetKey } from '../src/client/tl/canvas-asset-store.js'
+
+/** In-memory IndexedDB that separates each database's stores by name. */
+function installFakeIndexedDB() {
+  const databases = new Map<string, Map<string, Map<string, unknown>>>()
+  const opened: string[] = []
+  const request = (run: () => unknown) => {
+    const req: { onsuccess: (() => void) | null; onerror: (() => void) | null; result: unknown } = { onsuccess: null, onerror: null, result: undefined }
+    queueMicrotask(() => { req.result = run(); req.onsuccess?.() })
+    return req
+  }
+  vi.stubGlobal('indexedDB', {
+    // Legacy migration probes existing databases first; only the test's own
+    // databases are "present", so the legacy stores are treated as absent.
+    databases: async () => [...databases.keys()].map(name => ({ name })),
+    open: (name: string) => {
+      const req: { onsuccess: (() => void) | null; onupgradeneeded: (() => void) | null; onerror: (() => void) | null; onblocked: (() => void) | null; result: unknown } = { onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null, result: undefined }
+      queueMicrotask(() => {
+        const stores = databases.get(name) ?? new Map<string, Map<string, unknown>>()
+        databases.set(name, stores)
+        opened.push(name)
+        const db = {
+          objectStoreNames: { contains: (store: string) => stores.has(store) },
+          // Real IndexedDB never re-creates an existing store; keep the map when
+          // the fake fires onupgradeneeded again on a later open.
+          createObjectStore: (store: string) => { if (!stores.has(store)) stores.set(store, new Map()) },
+          close: () => {},
+          onversionchange: null as (() => void) | null,
+          transaction: (store: string) => {
+            let map = stores.get(store)
+            if (!map) { map = new Map(); stores.set(store, map) }
+            const tx = {
+              oncomplete: null as (() => void) | null, onabort: null as (() => void) | null, onerror: null as (() => void) | null,
+              objectStore: () => ({
+                get: (key: string) => request(() => map!.get(key)),
+                put: (value: unknown, key: string) => request(() => { map!.set(key, value); return key }),
+                getAllKeys: () => request(() => [...map!.keys()]),
+                delete: (key: string) => request(() => { map!.delete(key); return key }),
+              }),
+            }
+            setTimeout(() => tx.oncomplete?.(), 0)
+            return tx
+          },
+        }
+        req.result = db
+        req.onupgradeneeded?.()
+        req.onsuccess?.()
+      })
+      return req
+    },
+  })
+  return { databases, opened }
+}
 
 function float16Bits(value: number): number {
   if (value === 0) return 0
@@ -36,7 +89,7 @@ const shape = (id: string, type: string, parentId: string, x = 0, y = 0, props: 
   id, typeName: 'shape', type, parentId, x, y, rotation: 0, index: 'a1', isLocked: false, opacity: 1, props: { w: 40, h: 30, ...props }, meta: {}, ...extra,
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(async () => { await closeCanvasAssetDatabases(); vi.unstubAllGlobals() })
 
 describe('convertLegacyCanvas', () => {
   it('keeps every page and shape, retaining original records and metadata', async () => {
@@ -119,5 +172,44 @@ describe('convertLegacyCanvas', () => {
   it('rejects storage reads when IndexedDB is unavailable instead of returning a blank document', async () => {
     vi.stubGlobal('indexedDB', undefined)
     await expect(loadCanvasDocument()).rejects.toThrow(/IndexedDB is unavailable/)
+  })
+
+  it('keeps image payloads out of the saved document and restores them on load', async () => {
+    const fake = installFakeIndexedDB()
+    const png = 'data:image/png;base64,iVBORw0KGgo='
+    const document = {
+      version: 1 as const,
+      pages: [{ id: 'page:main', name: 'Page 1' }],
+      currentPageId: 'page:main',
+      shapes: [shape('shape:img', 'image', 'page:main', 0, 0, { w: 32, h: 24, assetId: 'asset:img' })],
+      assets: [{ id: 'asset:img', typeName: 'asset' as const, type: 'image' as const, meta: {}, props: { name: 'a.png', src: png, w: 32, h: 24, mimeType: 'image/png', isAnimated: false, fileSize: 8 } }],
+    }
+    await saveCanvasDocument(document)
+    const savedDocument = fake.databases.get(CANVAS_DATABASE_NAME)?.get('kv')?.get('document') as { assets: Array<{ props: { src: string } }> }
+    // The persisted record no longer carries the base64 payload: only a small key.
+    expect(savedDocument).toBeDefined()
+    expect(isCanvasAssetKey(savedDocument.assets[0]!.props.src)).toBe(true)
+    expect(savedDocument.assets[0]!.props.src.length).toBeLessThan(200)
+    // The blob store keeps the original bytes and reload hydrates a renderable URL.
+    const assets = fake.databases.get(CANVAS_ASSET_DATABASE_NAME)?.get('assets')
+    expect(assets?.size).toBe(1)
+    const loaded = await loadCanvasDocument()
+    expect(loaded.assets[0]!.props.src).toBe(png)
+  })
+
+  it('still loads legacy documents whose image sources are inline data URLs', async () => {
+    const fake = installFakeIndexedDB()
+    const png = 'data:image/png;base64,AAECAw=='
+    const legacy = {
+      version: 1 as const,
+      pages: [{ id: 'page:main', name: 'Page 1' }],
+      shapes: [],
+      assets: [{ id: 'asset:old', typeName: 'asset' as const, type: 'image' as const, meta: {}, props: { name: 'old.png', src: png, w: 8, h: 8, mimeType: 'image/png', isAnimated: false, fileSize: 4 } }],
+    }
+    const stores = fake.databases.get(CANVAS_DATABASE_NAME) ?? new Map()
+    stores.set('kv', new Map([['document', legacy]]))
+    fake.databases.set(CANVAS_DATABASE_NAME, stores)
+    const loaded = await loadCanvasDocument()
+    expect(loaded.assets[0]!.props.src).toBe(png)
   })
 })

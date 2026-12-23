@@ -52,19 +52,17 @@ export function canvasBounds(x: number, y: number, w: number, h: number): Canvas
 /**
  * Copy for history and persistence snapshots.
  *
- * Shapes and pages are copied because editing mutates them in place, while image
- * assets are shared by reference: an asset carries the full image source (often
- * multi-megabyte base64) and is only ever replaced wholesale, never edited in
- * place. Sharing keeps a deep undo stack on an image canvas from duplicating
- * every payload on each edit. Mutating an asset in place would corrupt older
- * snapshots, so writes must go through createAssets/deleteAssets.
+ * Shapes, pages and asset records are copied because hydration and editing
+ * mutate them in place; the large image source strings themselves are shared
+ * by reference (strings are immutable), so a deep undo stack on an image canvas
+ * never duplicates a multi-megabyte base64 payload on each edit.
  */
 export function snapshotDocument(document: CanvasDocument): CanvasDocument {
   return {
     ...document,
     shapes: document.shapes.map(shape => ({ ...shape, meta: { ...shape.meta }, props: { ...shape.props } })),
     pages: document.pages.map(page => ({ ...page })),
-    assets: [...document.assets],
+    assets: document.assets.map(asset => ({ ...asset, meta: { ...asset.meta }, props: { ...asset.props } })),
   }
 }
 /**
@@ -76,6 +74,9 @@ export function snapshotDocument(document: CanvasDocument): CanvasDocument {
 export function documentSignature(document: CanvasDocument): string {
   const probe = (src: string | null): string => {
     if (src === null) return 'null'
+    // Blob keys and URLs are tiny and compared in full; only inline data URLs
+    // need the prefix/middle/suffix probe.
+    if (!src.startsWith('data:')) return `s:${src}`
     const middle = Math.floor(src.length / 2)
     return `${src.length}:${src.slice(0, 24)}:${src.slice(middle - 12, middle + 12)}:${src.slice(-24)}`
   }

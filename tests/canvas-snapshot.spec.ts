@@ -22,9 +22,10 @@ describe('canvas snapshot copies', () => {
     const live = document()
     const snapshot = snapshotDocument(live)
     expect(snapshot.assets).not.toBe(live.assets)
-    // Payload sharing is the point: multi-megabyte sources must not be cloned
-    // into every undo entry.
-    expect(snapshot.assets[0]).toBe(live.assets[0])
+    expect(snapshot.assets[0]).not.toBe(live.assets[0])
+    // The asset record is copied so in-place hydration cannot alias another
+    // snapshot; the multi-megabyte source string itself is shared (immutable).
+    expect(snapshot.assets[0]!.props.src).toBe(live.assets[0]!.props.src)
   })
 
   it('copies the mutable shape and page records so later edits cannot rewrite history', () => {
