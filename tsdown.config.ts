@@ -1,5 +1,9 @@
 /** Standalone host and browser bundle outputs. */
 import type { UserConfig } from 'tsdown'
+import { readFileSync } from 'node:fs'
+
+/** Single source of truth for the release version is package.json. */
+export const PACKAGE_VERSION: string = (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }).version
 
 /**
  * Specifiers the host module table provides. Both DSH 0.2.2 and 0.2.3 seed
@@ -47,6 +51,8 @@ const client: UserConfig = {
     'process.env.NODE_ENV': JSON.stringify('production'),
     // Baked at build time; the canvas logs it so stale host caches are provable.
     __CANVAS_BUILD_TS__: JSON.stringify(new Date().toISOString()),
+    // Baked from package.json so the client never carries a second literal version.
+    __IMAGE_GEN_VERSION__: JSON.stringify(PACKAGE_VERSION),
   },
   alias: {
     'lucide-react': 'lucide-react/dist/esm/lucide-react.mjs',

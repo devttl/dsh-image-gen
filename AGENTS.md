@@ -71,27 +71,27 @@ pnpm install
 - Do not commit `lib/`, `node_modules/`, `*.tgz`, or the local cache directories
   (`.npm-cache-publish*`, `.acl-recovery`).
 
-## Version numbers are written in two places
+## Version number (single source of truth)
 
-The package version is duplicated and must be changed **together**:
+`package.json` → `version` is the **only** place to edit the release version.
 
-- `package.json` → `version`
-- `src/client/version-check.ts` → `IMAGE_GENERATION_VERSION`
+- `tsdown.config.ts` reads it and bakes `__IMAGE_GEN_VERSION__` into the client bundle
+  (`define`), and `vitest.config.ts` mirrors the same define for tests.
+- `src/client/version-check.ts` derives `IMAGE_GENERATION_VERSION` from that define; it no
+  longer contains a hand-written version literal. Direct source imports without the define
+  fall back to `0.0.0-dev`.
+- `tests/version-check.spec.ts` asserts the injected `IMAGE_GENERATION_VERSION` equals
+  `package.json`'s `version`, and that the source contains no second literal.
 
-`tests/version-check.spec.ts` asserts the two are equal, so bumping only one breaks the
-suite. This is a known pitfall — during the 0.0.7 release the version was bumped in
-`package.json` first and the test failed until `version-check.ts` was updated too.
-
-There is no build-time injection or automated sync today. If you bump the version, update both
-files in the same change and run `pnpm exec vitest run tests/version-check.spec.ts` before the
-full suite. A durable fix would be to inject the version from `package.json` at build time
-(e.g. a tsdown `define`) or add a pre-release check script that compares both values.
+To bump the version, edit `package.json` only, then run `pnpm run build` and check the
+injected value (e.g. `pnpm exec vitest run tests/version-check.spec.ts`). If you ever add a
+new place that displays the version, import `IMAGE_GENERATION_VERSION` rather than writing a
+literal.
 
 ## Releasing
 
-1. Bump `version` in `package.json` **and** `IMAGE_GENERATION_VERSION` in
-   `src/client/version-check.ts` in the same change (see "Version numbers are written in two
-   places"); `tests/version-check.spec.ts` fails when they diverge.
+1. Bump `version` in `package.json` only (see "Version number (single source of truth)");
+   the client and tests receive it through the build/test define.
 2. Run `pnpm run typecheck && pnpm test && pnpm run build && pnpm run pack:check`.
 3. Publish with the official registry; confirm `dist-tags.latest` and `dist.shasum` afterwards.
 4. Commit release metadata separately, e.g. `chore: release 0.0.7`.

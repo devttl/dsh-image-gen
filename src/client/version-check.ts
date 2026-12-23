@@ -1,5 +1,18 @@
 export const IMAGE_GENERATION_PACKAGE = '@devttl/dsh-image-gen'
-export const IMAGE_GENERATION_VERSION = '0.0.7'
+
+/**
+ * Release version injected from package.json at build time (`tsdown.config.ts`)
+ * and in Vitest (`vitest.config.ts`). package.json is the single source of truth;
+ * do not add a literal version here. The typeof guard keeps direct source imports
+ * (editors, raw TS execution) from throwing when the define is absent.
+ */
+declare const __IMAGE_GEN_VERSION__: string
+function resolveVersion(): string {
+  return typeof __IMAGE_GEN_VERSION__ === 'string' && __IMAGE_GEN_VERSION__.length > 0
+    ? __IMAGE_GEN_VERSION__
+    : '0.0.0-dev'
+}
+export const IMAGE_GENERATION_VERSION = resolveVersion()
 export const IMAGE_GENERATION_NPM_URL = `https://registry.npmjs.org/${encodeURIComponent(IMAGE_GENERATION_PACKAGE)}/latest`
 
 export type VersionCheckState =
