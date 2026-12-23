@@ -1,6 +1,6 @@
 {
   "name": "@devttl/dsh-image-gen",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "description": "Bring ChatGPT-like image generation to DeepSeek Harness — Gemini, OpenAI, Seedream, DashScope, local ComfyUI & more.",
   "type": "module",
   "author": "devttl",
