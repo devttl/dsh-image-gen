@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, Clapperboard, Copy, Download, Film, FolderOpen, LoaderCircle, Play, RefreshCw, Sparkles } from 'lucide-react'
+import { AlertCircle, Clapperboard, Copy, Download, Film, FolderOpen, LoaderCircle, PanelLeft, PanelLeftClose, Play, RefreshCw, Sparkles } from 'lucide-react'
 import { VIDEO_RATIOS, videoUrl, type VideoAsset, type VideoStudioTask } from '../shared.js'
 import { running, useStudioVideos, videoRequest } from './video-studio-state.js'
 import { VIDEO_STUDIO_STYLE } from './video-studio-style.js'
@@ -36,6 +36,7 @@ export function VideoStudio({ lang, initialPrompt = '', workspaceId }: {
   const [submitting, setSubmitting] = useState(false)
   const [failure, setFailure] = useState('')
   const [broken, setBroken] = useState('')
+  const [historyCollapsed, setHistoryCollapsed] = useState(false)
   const lock = useRef(false)
   const editor = useRef<HTMLTextAreaElement>(null)
   const current = channels?.find(c => c.id === channel) ?? channels?.find(c => c.configured) ?? channels?.[0]
@@ -82,8 +83,8 @@ export function VideoStudio({ lang, initialPrompt = '', workspaceId }: {
 
   return <section className="dsh-ig-workbench ig-vs">
     <style>{VIDEO_STUDIO_STYLE}</style>
-    <div className="ig-vs-grid">
-      <aside className="dsh-ig-recent-panel ig-vs-history">
+      <div className={`ig-vs-grid${historyCollapsed ? ' is-history-collapsed' : ''}`}>
+      {!historyCollapsed && <aside className="dsh-ig-recent-panel ig-vs-history">
         <div className="dsh-ig-panel-title">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span>{zh ? '最近生成' : 'Recent generations'}</span>
@@ -112,9 +113,11 @@ export function VideoStudio({ lang, initialPrompt = '', workspaceId }: {
             </div>
           </section>}
         </div>
-      </aside>
+      </aside>}
       <div className="ig-vs-preview">
         <header>
+          {historyCollapsed && <button type="button" className="dsh-ig-collapse-btn" aria-label={zh ? '展开最近生成' : 'Expand recent generations'} title={zh ? '展开最近生成' : 'Expand recent generations'} onClick={() => setHistoryCollapsed(false)}><PanelLeft size={15} /></button>}
+          {!historyCollapsed && <button type="button" className="dsh-ig-collapse-btn" aria-label={zh ? '折叠最近生成' : 'Collapse recent generations'} title={zh ? '折叠最近生成' : 'Collapse recent generations'} onClick={() => setHistoryCollapsed(true)}><PanelLeftClose size={15} /></button>}
           <b><Film size={16} />{zh ? '视频预览' : 'Preview'}</b>
           {clip && <button type="button" onClick={() => usePrompt(clip.prompt)}><Copy size={14} />{zh ? '复用提示词' : 'Use prompt'}</button>}
           {asset && <a href={videoUrl(asset.id) + '&download=1'} download={'video-' + asset.id + '.mp4'}><Download size={15} />{zh ? '下载' : 'Download'}</a>}

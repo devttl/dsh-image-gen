@@ -1,6 +1,7 @@
 export const VIDEO_STUDIO_STYLE = `
 .ig-vs{container-type:inline-size;font-size:13px;line-height:1.5}
 .ig-vs-grid{display:grid;flex:1;min-height:0;grid-template-columns:clamp(240px,22%,300px) minmax(0,1fr) clamp(288px,29%,352px);grid-template-rows:minmax(0,1fr);background:var(--ig-bg);border:1px solid var(--ig-line);border-radius:12px;overflow:hidden}
+.ig-vs-grid.is-history-collapsed{grid-template-columns:0 minmax(0,1fr) clamp(288px,29%,352px)}
 .ig-vs-grid>*,.ig-vs-message,.ig-vs-settings,.ig-vs label,.ig-vs-list,.ig-vs footer{display:flex;flex-direction:column;min-height:0;min-width:0}
 .ig-vs header,.ig-vs b,.ig-vs button,.ig-vs a,.ig-vs-count,.ig-vs fieldset>div{display:flex;align-items:center;gap:7px}
 .ig-vs header{padding:0 15px;min-height:var(--ig-header-h);border-bottom:1px solid var(--ig-line);gap:12px}
