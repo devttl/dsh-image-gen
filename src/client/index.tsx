@@ -20,6 +20,7 @@ import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
+import { IMAGE_GENERATION_PACKAGE } from './version-check.js'
 import {
   currentSeedreamModel,
   CLOUD_CREDENTIAL_REFS,
@@ -293,7 +294,7 @@ export function apply(ctx: Context): void {
         const scopeRegister = scope.slots.register.bind(scope.slots) as unknown as (options: object, component: unknown) => () => void
         ;(scope.slots.inject as SlotInject)('conversation.session.panel.activity.icon', () => scopeRegister({
           name: 'conversation.session.panel.activity.icon',
-          key: 'dsh-image-gen',
+           key: IMAGE_GENERATION_PACKAGE,
         }, SessionPanelActivityIcon))
       })
     },
@@ -379,7 +380,7 @@ export function apply(ctx: Context): void {
       name: 'plugins.bundle.config',
       // Keyed slots select by bundle package name, and this plugin ships as the
       // 'dsh-image-gen' bundle.
-      key: 'dsh-image-gen',
+       key: IMAGE_GENERATION_PACKAGE,
       locale,
       inject: injectSettingsFace,
     }, ImageGenerationSettingsCard))
