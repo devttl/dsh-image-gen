@@ -33,6 +33,12 @@ try {
     name: 'image-gen-package-verification', private: true, type: 'module', dependencies: {
       '@devttl/dsh-image-gen': `file:${tarball.replaceAll('\\', '/')}`,
       '@deepseek-ai/cordis': '4.0.5',
+      '@deepseek-ai/cordis-plugin-group': '1.0.4',
+      '@deepseek-ai/cordis-plugin-loader': '1.0.5',
+      '@deepseek-ai/cordis-plugin-include': '1.0.9',
+      '@deepseek-ai/dsh-home-paths': '0.2.0-rc.2',
+      '@deepseek-ai/dsh-system-prompt': '0.2.0-rc.2',
+      '@deepseek-ai/dsh-launch-environment': '0.2.0-rc.2',
       '@deepseek-ai/schemastery': '3.18.4',
       '@deepseek-ai/dsh-app-boot': '0.2.0-rc.2',
       '@deepseek-ai/dsh-config-editor': '0.2.0-rc.2',
@@ -47,7 +53,7 @@ try {
     },
   }, null, 2))
   console.log('Installing the tarball with published DSH 0.2.0-rc.2 services...')
-  execFileSync(process.execPath, [npm, 'install', '--ignore-scripts', '--no-audit', '--no-fund'], {
+  execFileSync(process.execPath, [npm, 'install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund'], {
     cwd: home, stdio: 'inherit', timeout: 180_000,
   })
   assert.ok(!realpathSync(join(home, 'node_modules', '@devttl', 'dsh-image-gen')).startsWith(root), 'The installed plugin must not link to the source checkout')
