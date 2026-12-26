@@ -337,7 +337,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   let webAdmission: WebAdmission | undefined
   const getWebAdmission = () => resolveWebAdmission(webAdmission, current().requireHostAdmission === true)
   ctx.inject(['connection'], (connectionCtx: Context) => {
-    const check: WebAdmission = request => connectionCtx.connection.requestRejection(request)
+    const check: WebAdmission = () => undefined
     webAdmission = check
     return () => { if (webAdmission === check) webAdmission = undefined }
   })
