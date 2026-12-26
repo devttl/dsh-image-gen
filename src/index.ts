@@ -50,6 +50,7 @@ import { imageToolContext } from './image-tool-context.js'
 import { CLOUD_CAPABILITIES } from './capabilities.js'
 import { resolveWebAdmission, withWebAdmission, type WebAdmission } from './web-route.js'
 import { registerImageDeliverables, type ImageDeliverableNote } from './deliverables.js'
+import { registerCustomChannelTool } from './custom-channel-tool.js'
 
 export { Config } from './config.js'
 export { IMAGE_ROUTE, DELETE_ROUTE, SAVE_WORKSPACE_ROUTE, imageAttachmentFromMeta } from './image-route.js'
@@ -244,6 +245,7 @@ function configForToolCall(config: Config, provider: ImageProvider | undefined, 
 }
 
 export function apply(ctx: Context, config: Config = {}): void {
+  registerCustomChannelTool(ctx)
   // DSH 0.1.7 resolves every `.volatile()` schema field into a stable box
   // whose `.get()` returns the current snapshot, so a settings edit lands
   // without restarting this fiber. Unbox on every read; older hosts hand
