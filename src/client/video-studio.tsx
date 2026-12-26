@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, Clapperboard, Copy, Download, Film, LoaderCircle, Play, RefreshCw, Sparkles } from 'lucide-react'
+import { AlertCircle, Clapperboard, Copy, Download, Film, FolderOpen, LoaderCircle, Play, RefreshCw, Sparkles } from 'lucide-react'
 import { VIDEO_RATIOS, videoUrl, type VideoAsset, type VideoStudioTask } from '../shared.js'
 import { running, useStudioVideos, videoRequest } from './video-studio-state.js'
 import { VIDEO_STUDIO_STYLE } from './video-studio-style.js'
@@ -83,20 +83,34 @@ export function VideoStudio({ lang, initialPrompt = '', workspaceId }: {
   return <section className="dsh-ig-workbench ig-vs">
     <style>{VIDEO_STUDIO_STYLE}</style>
     <div className="ig-vs-grid">
-      <aside className="ig-vs-history">
-        <header>{zh ? '最近' : 'Recent'}<button type="button" aria-label={zh ? '刷新' : 'Refresh'} onClick={reload}><RefreshCw size={14} /></button></header>
-        <div className="ig-vs-list">
-          {!clips.length && <span className="ig-vs-none">{zh ? '暂无记录' : 'No clips'}</span>}
-          {clips.map(({ id, asset, task, prompt }, index) =>
-            <button type="button" key={id} title={prompt} aria-label={prompt} aria-pressed={id === clip?.id} onClick={() => select(id)}>
-              {asset ? <>
-                <video muted playsInline preload={index < 12 ? 'metadata' : 'none'} src={videoUrl(id) + '#t=0.1'} />
-                <span><Play size={10} fill="currentColor" />{asset.seconds}s</span>
-              </> : task && <>
-                {running(task) ? <LoaderCircle className="ig-vs-spin" size={18} /> : <AlertCircle size={18} />}
-                {states[task.status]}
-              </>}
-            </button>)}
+      <aside className="dsh-ig-recent-panel ig-vs-history">
+        <div className="dsh-ig-panel-title">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span>{zh ? '最近生成' : 'Recent generations'}</span>
+            <span className="dsh-ig-count-badge">{clips.length}</span>
+          </div>
+          <button type="button" className="dsh-ig-collapse-btn" aria-label={zh ? '刷新' : 'Refresh'} title={zh ? '刷新' : 'Refresh'} onClick={reload}><RefreshCw size={14} /></button>
+        </div>
+        <div className="dsh-ig-rail-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected="true" className="dsh-ig-rail-tab is-active">{zh ? '最新生成' : 'Latest'}</button>
+          <button type="button" role="tab" aria-selected="false" className="dsh-ig-rail-tab" disabled>{zh ? '收藏' : 'Favorites'}</button>
+        </div>
+        <div className="dsh-ig-recent-scroll">
+          {!clips.length && <div className="dsh-ig-recent-empty"><Film size={22} /><span>{zh ? '暂无记录' : 'No clips'}</span></div>}
+          {clips.length > 0 && <section className="dsh-ig-recent-project">
+            <button type="button" className="dsh-ig-recent-project-heading" onClick={() => {}} aria-expanded="true">
+              <span><FolderOpen size={13} /><strong>{zh ? '未分组' : 'Unfiled'}</strong><em>{clips.length}</em></span>
+            </button>
+            <div className="dsh-ig-recent-project-grid">
+              {clips.map(({ id, asset, task, prompt }, index) =>
+                <button type="button" className={`dsh-ig-recent-item${id === clip?.id ? ' is-active' : ''}`} key={id} title={prompt} aria-label={prompt} aria-pressed={id === clip?.id} onClick={() => select(id)}>
+                  <span className="dsh-ig-recent-thumb">
+                    {asset ? <video muted playsInline preload={index < 12 ? 'metadata' : 'none'} src={videoUrl(id) + '#t=0.1'} /> : task && <>{running(task) ? <LoaderCircle className="ig-vs-spin" size={18} /> : <AlertCircle size={18} />}{states[task.status]}</>}
+                  </span>
+                  {asset && <span className="ig-vs-video-badge"><Play size={10} fill="currentColor" />{asset.seconds}s</span>}
+                </button>)}
+            </div>
+          </section>}
         </div>
       </aside>
       <div className="ig-vs-preview">
