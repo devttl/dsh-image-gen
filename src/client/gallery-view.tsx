@@ -51,6 +51,7 @@ import {
   type GalleryItem,
 } from './gallery-store.js'
 import { StudioView } from './studio-view.js'
+import { CanvasOnlyView } from './canvas-only-view.js'
 import { deselectStudioTlCanvases } from './tl/studio-tl-canvas.js'
 import { galleryLanding } from './tl/gallery-image-transfer.js'
 import { pushTlLandings } from './tl/tl-canvas-bridge.js'
@@ -1502,12 +1503,14 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
               )}
             </div>
           )
+        ) : activeTab === 'canvas' ? (
+          <CanvasOnlyView locale={locale} />
         ) : activeTab === 'video-studio' ? (
           <VideoStudio lang={lang} initialPrompt={videoDraft} workspaceId={videoWorkspace?.workspaceId} />
         ) : activeTab === 'inspiration' ? (
           <InspirationView locale={locale} onUsePrompt={useInspirationPrompt} onUseReference={useInspirationReference} />
         ) : (
-          <StudioView locale={locale} credentialEvents={credentialEvents} workspace={activeWorkspace} initialPrompt={studioDraft} initialReference={studioReference} initialCanvasSurface={activeTab === 'canvas' ? 'infinite' : activeTab === 'studio' ? 'preview' : initialCanvasSurface} showInfiniteCanvasHint={activeTab === 'canvas' ? false : !inSidebar} openInfiniteCanvasRequest={openInfiniteCanvasRequest} onOpenInfiniteCanvasApplied={clearOpenInfiniteCanvasRequest} onInitialPromptApplied={clearStudioDraft} onInitialReferenceApplied={clearStudioReference} onOpenInspiration={() => setActiveTab('inspiration')} />
+          <StudioView locale={locale} credentialEvents={credentialEvents} workspace={activeWorkspace} initialPrompt={studioDraft} initialReference={studioReference} initialCanvasSurface="preview" showInfiniteCanvasHint={false} openInfiniteCanvasRequest={undefined} onInitialPromptApplied={clearStudioDraft} onInitialReferenceApplied={clearStudioReference} onOpenInspiration={() => setActiveTab('inspiration')} />
         )}
       </div>
 
