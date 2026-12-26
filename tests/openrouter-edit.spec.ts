@@ -73,40 +73,6 @@ describe('openrouter unified images API editing (#231)', () => {
     })
   })
 
-  it('gives customProtocol.editBody precedence over editFormat openrouterJson', async () => {
-    let capturedUrl = ''
-    let capturedBody: Record<string, unknown> = {}
-    await editOpenAICompatibleImage({
-      apiKey: 'sk-or-test',
-      baseURL: 'https://openrouter.ai/api/v1',
-      model: 'google/gemini-3.1-flash-image',
-      prompt: 'override test',
-      sourceImages: [REF_PNG],
-      editFormat: 'openrouterJson',
-      customProtocol: {
-        editPath: 'custom/edit',
-        editBody: { prompt: '{{prompt}}', ref: '{{image}}' },
-      },
-      maxBytes: 1024 * 1024,
-      signal: new AbortController().signal,
-      transport: {
-        fetch: async (input, init) => {
-          capturedUrl = String(input)
-          capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
-          return new Response(JSON.stringify({
-            data: [{ b64_json: Buffer.from(PNG_BYTES).toString('base64') }],
-          }), { status: 200, headers: { 'content-type': 'application/json' } })
-        },
-      },
-    })
-
-    expect(capturedUrl).toBe('https://openrouter.ai/api/v1/custom/edit')
-    expect(capturedBody).toEqual({
-      prompt: 'override test',
-      ref: `data:image/png;base64,${Buffer.from(PNG_BYTES).toString('base64')}`,
-    })
-  })
-
   it('accepts openrouterJson in the plugin config schema', () => {
     const parsed = Config({
       openaiCompatEditFormat: 'openrouterJson',

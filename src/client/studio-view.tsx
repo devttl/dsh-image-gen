@@ -225,9 +225,10 @@ export const StudioView: FC<{
   openInfiniteCanvasRequest?: number | undefined
   onOpenInfiniteCanvasApplied?(): void
   onOpenInspiration?(): void
+  onOpenSettings?(): void
   onCanvasSurfaceChange?(surface: 'preview' | 'infinite'): void
   canvasActive?: boolean
-}> = ({ locale, credentialEvents, workspace, initialPrompt, initialReference, initialCanvasSurface, onCanvasSurfaceChange, canvasActive = true, showInfiniteCanvasHint, openInfiniteCanvasRequest, onOpenInfiniteCanvasApplied, onInitialPromptApplied, onInitialReferenceApplied, onOpenInspiration }) => {
+}> = ({ locale, credentialEvents, workspace, initialPrompt, initialReference, initialCanvasSurface, onCanvasSurfaceChange, canvasActive = true, showInfiniteCanvasHint, openInfiniteCanvasRequest, onOpenInfiniteCanvasApplied, onInitialPromptApplied, onInitialReferenceApplied, onOpenInspiration, onOpenSettings }) => {
   const [lang, setLang] = useState<'zh' | 'en'>(() => locale?.getSnapshot?.().active?.startsWith('en') ? 'en' : 'zh')
   const [config, setConfig] = useState<StudioConfigResponse | null>(null)
   const [configLoading, setConfigLoading] = useState(true)
@@ -2313,7 +2314,7 @@ export const StudioView: FC<{
                 <span>{t('noProvider')}</span>
                 {onOpenSettings !== undefined && (
                   <button type="button" className="dsh-ig-inline-note-action" onClick={onOpenSettings}>
-                    {pickLocaleText(lang, { zh: '去配置', en: 'Open Settings', fr: 'Configurer', ru: 'Настроить' })}
+                    {lang === 'en' ? 'Open Settings' : '去配置'}
                   </button>
                 )}
               </div>
@@ -2325,7 +2326,7 @@ export const StudioView: FC<{
                 <span className="dsh-ig-form-error-text">{error}</span>
                 {onOpenSettings !== undefined && isSettingsActionableError(error) && (
                   <button type="button" className="dsh-ig-form-error-action" onClick={onOpenSettings}>
-                    {pickLocaleText(lang, { zh: '去配置', en: 'Open Settings', fr: 'Configurer', ru: 'Настроить' })}
+                    {lang === 'en' ? 'Open Settings' : '去配置'}
                   </button>
                 )}
               </div>

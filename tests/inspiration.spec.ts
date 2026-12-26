@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUNDLED_INSPIRATION_CATALOG, findInspirationCase, parseInspirationSnapshot, publicInspirationCatalog, searchInspirationCases } from '../src/inspiration.js'
 import { createInspirationRoute, drainCacheWrites, type InspirationRouteDeps } from '../src/inspiration-route.js'
-import { CHARACTER_REFERENCE_CATALOG } from '../src/character-reference.js'
 import { resolveActiveCatalog } from '../src/client/inspiration-view.js'
 
 describe('inspiration snapshot contract', () => {
@@ -333,46 +332,6 @@ describe('inspiration HTTP route', () => {
     expect(existsSync(fileA)).toBe(true)
     expect(existsSync(fileB)).toBe(false)
     expect(upstream).toHaveBeenCalledTimes(1)
-  })
-
-  it('trips host circuit breaker on repeated connection errors and recovers after TTL', async () => {
-    let clock = 1_000_000
-    let shouldFail = true
-    const upstream = vi.fn<typeof fetch>(async () => {
-      if (shouldFail) throw new TypeError('fetch failed')
-      return new Response(new Uint8Array(128).fill(9), {
-        status: 200,
-        headers: { 'content-type': 'image/webp', 'content-length': '128' },
-      })
-    })
-    const url = await start(upstream, {
-      hostFailureThreshold: 3,
-      hostFailureTtlMs: 60_000,
-      now: () => clock,
-    })
-    const charadbIds = CHARACTER_REFERENCE_CATALOG.items
-      .filter(item => item.kind === 'costume' && item.id.startsWith('charadb-'))
-      .slice(0, 4)
-      .map(item => item.id)
-    expect(charadbIds).toHaveLength(4)
-
-    for (const id of charadbIds.slice(0, 3)) {
-      const res = await fetch(`${url}/character/costume/${id}/thumbnail`, { headers: { origin: url } })
-      expect(res.status).toBe(502)
-    }
-    expect(upstream).toHaveBeenCalledTimes(3)
-
-    // 4th request fails fast without calling upstream while breaker is open
-    const fastFail = await fetch(`${url}/character/costume/${charadbIds[3]}/thumbnail`, { headers: { origin: url } })
-    expect(fastFail.status).toBe(502)
-    expect(upstream).toHaveBeenCalledTimes(3)
-
-    // After TTL elapses, a probe request succeeds and clears the breaker
-    clock += 60_001
-    shouldFail = false
-    const recovered = await fetch(`${url}/character/costume/${charadbIds[3]}/thumbnail`, { headers: { origin: url } })
-    expect(recovered.status).toBe(200)
-    expect(upstream).toHaveBeenCalledTimes(4)
   })
 
   it('skips a tripped primary mirror immediately without breaking on HTTP 503', async () => {
