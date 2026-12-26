@@ -77,7 +77,7 @@ export interface LocaleService {
   subscribe(fn: () => void): () => void
 }
 
-export type TabKey = 'gallery' | 'studio' | 'inspiration' | 'favorites' | 'video-studio'
+export type TabKey = 'gallery' | 'studio' | 'canvas' | 'inspiration' | 'favorites' | 'video-studio'
 export type SortKey = 'newest' | 'oldest'
 
 export interface GalleryViewTabProps {
@@ -1268,6 +1268,14 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
           <SlidersHorizontal size={15} />
           <span>{t('tabStudio')}</span>
         </button>
+        <button
+          type="button"
+          className={`dsh-ig-studio-tab-btn ${activeTab === 'canvas' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('canvas')}
+        >
+          <Frame size={15} />
+          <span>{t('tabCanvas')}</span>
+        </button>
         <button type="button" className={`dsh-ig-studio-tab-btn ${activeTab === 'video-studio' ? 'is-active' : ''}`} onClick={() => setActiveTab('video-studio')}>
           <Clapperboard size={15} />
           <span>{lang === 'en' ? 'Video Studio' : '视频工作台'}</span>
@@ -1446,7 +1454,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
       </>}
 
       {/* 3. Main View Body */}
-      <div ref={bodyRef} className={`dsh-ig-gallery-page-body ${activeTab === 'studio' || activeTab === 'video-studio' ? 'is-workbench' : ''}`}>
+      <div ref={bodyRef} className={`dsh-ig-gallery-page-body ${activeTab === 'studio' || activeTab === 'canvas' || activeTab === 'video-studio' ? 'is-workbench' : ''}`}>
         {gridVisible ? (
           activeTab === 'gallery' && library.length === 0 ? (
             <div className="dsh-ig-gallery-empty">
@@ -1499,7 +1507,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
         ) : activeTab === 'inspiration' ? (
           <InspirationView locale={locale} onUsePrompt={useInspirationPrompt} onUseReference={useInspirationReference} />
         ) : (
-          <StudioView locale={locale} credentialEvents={credentialEvents} workspace={activeWorkspace} initialPrompt={studioDraft} initialReference={studioReference} initialCanvasSurface={initialCanvasSurface} showInfiniteCanvasHint={!inSidebar} openInfiniteCanvasRequest={openInfiniteCanvasRequest} onOpenInfiniteCanvasApplied={clearOpenInfiniteCanvasRequest} onInitialPromptApplied={clearStudioDraft} onInitialReferenceApplied={clearStudioReference} onOpenInspiration={() => setActiveTab('inspiration')} />
+          <StudioView locale={locale} credentialEvents={credentialEvents} workspace={activeWorkspace} initialPrompt={studioDraft} initialReference={studioReference} initialCanvasSurface={activeTab === 'canvas' ? 'infinite' : activeTab === 'studio' ? 'preview' : initialCanvasSurface} showInfiniteCanvasHint={activeTab === 'canvas' ? false : !inSidebar} openInfiniteCanvasRequest={openInfiniteCanvasRequest} onOpenInfiniteCanvasApplied={clearOpenInfiniteCanvasRequest} onInitialPromptApplied={clearStudioDraft} onInitialReferenceApplied={clearStudioReference} onOpenInspiration={() => setActiveTab('inspiration')} />
         )}
       </div>
 

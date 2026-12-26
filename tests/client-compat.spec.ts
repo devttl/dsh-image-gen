@@ -51,7 +51,7 @@ it('registers the session panel activity and icon only with the optional DSH 0.3
   const injection = h.slotInjections.find(candidate => candidate.name === 'conversation.session.panel.activity.icon')
   expect(injection).toBeDefined()
   injection?.factory()
-  expect(h.slotRegistrations.some(({ options }) => options.name === 'conversation.session.panel.activity.icon' && options.key === 'dsh-image-gen')).toBe(true)
+  expect(h.slotRegistrations.some(({ options }) => options.name === 'conversation.session.panel.activity.icon' && options.key === '@devttl/dsh-image-gen')).toBe(true)
   await fiber.dispose()
   expect(disposeActivity).toHaveBeenCalledOnce()
 })
