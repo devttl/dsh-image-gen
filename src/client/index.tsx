@@ -17,7 +17,7 @@ export interface SettingsScope<T> {
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import {
   currentSeedreamModel,
@@ -60,12 +60,7 @@ import { GalleryViewTab, type GalleryViewTabProps, type LocaleService } from './
 import { GeneratedImageCard, GeneratedImagesCard, PromotedImageResultNode, type ImageCardFace } from './image-result-view.js'
 export { GeneratedImageCard, GeneratedImagesCard, PromotedImageResultNode } from './image-result-view.js'
 import { DICT, type DictKey } from './plugin-i18n.js'
-import { PLUGIN_STYLE } from './plugin-style.js'
-import { GIF_STYLE } from './gif-style.js'
 import { createCanvasSessionSelection, startConversationLandings, type CanvasSessions, type CanvasSessionSelection } from './tl/conversation-landings.js'
-import { STUDIO_STYLE } from './studio-style.js'
-import { CANVAS_CSS } from './tl/canvas-css.js'
-import { INSPIRATION_STYLE } from './inspiration-style.js'
 import {
   IMAGE_RESULT_NODE_KIND,
   createImageResultDefinition,
@@ -73,7 +68,7 @@ import {
 import { conversationRegenerateRequest } from './conversation-regenerate.js'
 import { parseExtraFields, parseSizeTable } from './output-settings.js'
 import { DEFAULT_COMPAT_QUALITIES, validateOfficialSize } from '../openai-output.js'
-import { ImageProviderPill, PROVIDER_PILL_STYLE, type ProviderPillFace } from './provider-pill.js'
+import { ImageProviderPill, type ProviderPillFace } from './provider-pill.js'
 import { writeSetting } from './settings-write.js'
 import { parseProxyEndpoint, type ProviderProxyMode, type ProviderProxySettings } from '../proxy-settings.js'
 import { StudioShortcutButton, type SidebarRightFace } from './studio-shortcut.js'
@@ -195,7 +190,14 @@ interface SettingsFace {
   credentialEvents?: CredentialEvents | undefined
   onBack?: (() => void) | undefined
 }
-type SettingsCardProps = PropsRuntime<'settings.plugins.tab'> & InjectFace<SettingsFace>
+// DSH 0.4 carries a bundle's configuration page in the keyed
+// `plugins.bundle.config` slot of the Plugins manager. The manager passes the
+// requested view; the legacy seats and the standalone main panel have no view
+// and keep rendering the full page.
+type SettingsCardProps =
+  Omit<PropsRuntime<'plugins.bundle.config'>, 'view'>
+  & { view?: 'summary' | 'page' | undefined }
+  & InjectFace<SettingsFace>
 type SlotInject = (key: string, factory: () => () => void) => void
 
 interface ModernUiConversation {
@@ -289,14 +291,27 @@ export function apply(ctx: Context): void {
     if (typeof layout?.selectPanel === 'function') {
       openPluginSettings = () => layout.selectPanel?.('image-gen-settings')
       openPluginDetail = () => {
-      layout.selectPanel?.('plugins')
-      // The Plugins panel owns detail navigation; after switching panels, click
-      // the current bundle row so the user lands on this plugin's detail page.
-      globalThis.setTimeout(() => {
-        const nodes = Array.from(document.querySelectorAll<HTMLElement>('button,[role="button"]'))
-        const row = nodes.find(node => /dsh-image-gen/i.test(node.textContent ?? ''))
-        row?.click()
-      }, 80)
+        // DSH 0.4's Plugins manager publishes `pluginNavigation.openBundle`,
+        // which selects the panel and opens this bundle's settings detail
+        // without touching the current Session.
+        const navigation = (owner.get as (name: string) => unknown)('pluginNavigation') as { openBundle?: (packageName: string) => void } | undefined
+        if (typeof navigation?.openBundle === 'function') {
+          try {
+            navigation.openBundle(IMAGE_GENERATION_PACKAGE)
+            return
+          } catch (error) {
+            console.warn('dsh-image-gen: pluginNavigation.openBundle failed; falling back to the plugin list', error)
+          }
+        }
+        // Older hosts own detail navigation inside the Plugins panel itself:
+        // after switching panels, click the current bundle row so the user
+        // lands on this plugin's detail page.
+        layout.selectPanel?.('plugins')
+        globalThis.setTimeout(() => {
+          const nodes = Array.from(document.querySelectorAll<HTMLElement>('button,[role="button"]'))
+          const row = nodes.find(node => /dsh-image-gen/i.test(node.textContent ?? ''))
+          row?.click()
+        }, 80)
       }
     }
   })
@@ -331,16 +346,6 @@ export function apply(ctx: Context): void {
       })
     },
   )
-
-  ctx.effect(() => {
-    const style = document.createElement('style')
-    style.dataset.plugin = 'dsh-image-gen'
-    style.textContent = `${PLUGIN_STYLE}\n${GIF_STYLE}\n${STUDIO_STYLE}\n${INSPIRATION_STYLE}\n${PROVIDER_PILL_STYLE}\n${CANVAS_CSS}`
-    document.head.appendChild(style)
-    return () => {
-      style.remove()
-    }
-  }, 'dsh-image-gen: styles')
 
   // One-time cleanup: the workflow canvas tab was removed; drop its orphaned
   // IndexedDB database. Best-effort only: a missing database succeeds
@@ -389,32 +394,31 @@ export function apply(ctx: Context): void {
       return () => { credentialListeners.delete(callback) }
     },
   }
-  // The card lives on this plugin's own page in the Plugins manager. DSH's
-  // plugins page renders the keyed list slot 'plugins.bundle.config' inside a
-  // bundle's detail page — keyed by the bundle's package name — so the card is
-  // one click from the plugin row it configures, and the settings rail keeps no
-  // extra row or tab. The page host renders it with view: 'page' and the card
-  // draws its own title, form and save controls.
+  // DSH 0.4's Plugins manager declares the keyed slot
+  // 'plugins.bundle.config' on the root of a bundle's detail page. Registering
+  // our package name there makes the bundle configurable; the manager renders
+  // it with view: 'page' and the card draws its own title, form and save
+  // controls. The keyed list slot 'plugins.bundle.config' replaces the removed
+  // `settings.plugins.tab` seat, and the card owns its update notice so the
+  // bundle config region stays one component.
   //
-  // The older per-plugin seat ('settings.plugin.item', hosts <=0.1.5) stays
-  // registered so one build stays reachable on every host this plugin supports;
-  // a host without that slot never mounts it.
+  // The older per-plugin seat ('settings.plugin.item') stays registered so one
+  // build stays reachable on legacy hosts; a host without that slot never
+  // mounts it. Styles are no longer mounted here: the client module meta's
+  // `stylesheets` are owned by the DSH 0.4 renderer.
   const injectSettingsItem = (owner: Context): void => {
     const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
     const injectSettingsFace = (): SettingsFace => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale, credentialEvents, onBack: openPluginDetail })
+    ;(owner.slots.inject as SlotInject)('plugins.bundle.config', () => ownerRegister({
+      name: 'plugins.bundle.config',
+      key: IMAGE_GENERATION_PACKAGE,
+      inject: injectSettingsFace,
+    }, ImageGenerationSettingsCard))
     ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('settings.plugin.item', () => ownerRegister({
       name: 'settings.plugin.item',
       key: IMAGE_GENERATION_NAMESPACE,
       inject: injectSettingsFace,
     }, ImageGenerationSettingsCard))
-  }
-  const injectBundleUpdateNotice = (owner: Context): void => {
-    const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
-    ;(owner.slots.inject as SlotInject)('plugins.bundle.config', () => ownerRegister({
-      name: 'plugins.bundle.config',
-      key: IMAGE_GENERATION_PACKAGE,
-      inject: (): PluginBundleUpdateNoticeFace => locale ? { locale } : {},
-    }, PluginBundleUpdateNotice))
   }
   // Composer shortcut (DSH slot 'conversation.input.right', rendered right
   // before the model select): an icon that opens or closes the right-sidebar
@@ -478,7 +482,6 @@ export function apply(ctx: Context): void {
     inject: () => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale, credentialEvents, onBack: openPluginDetail }),
   }, ImageGenerationSettingsCard))
   injectSettingsItem(ctx)
-  injectBundleUpdateNotice(ctx)
   injectComposerPill(ctx)
   // Preview cores can expose the credentials service after this plugin loads:
   // adopt it late and refresh every mounted card through the shared events.
@@ -615,7 +618,7 @@ export function apply(ctx: Context): void {
 
 interface PluginBundleUpdateNoticeProps {
   view: 'summary' | 'page'
-  locale?: LocaleService
+  locale?: LocaleService | undefined
 }
 type PluginBundleUpdateNoticeFace = Pick<PluginBundleUpdateNoticeProps, 'locale'>
 
@@ -2146,9 +2149,11 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   return (
     <li className="dsh-ig-card dsh-ig-settings-card">
       <div className="dsh-ig-settings-hero">
-        <button type="button" className="dsh-ig-settings-back" onClick={() => props.onBack?.()}>
-          <ArrowLeft size={16}/><span>{t('settingsBack')}</span>
-        </button>
+        {props.view === undefined ? (
+          <button type="button" className="dsh-ig-settings-back" onClick={() => props.onBack?.()}>
+            <ArrowLeft size={16}/><span>{t('settingsBack')}</span>
+          </button>
+        ) : null}
         <div className="dsh-ig-settings-title-row">
           <span className="dsh-ig-settings-title-icon"><Sparkles size={18}/></span>
           <span className="dsh-ig-head-text">
@@ -2156,6 +2161,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
             <span className="dsh-ig-desc">{t('settingsPageHint')}</span>
           </span>
         </div>
+        {props.view === 'page' ? <PluginBundleUpdateNotice view="page" locale={props.locale} /> : null}
       </div>
       <nav className="dsh-ig-settings-nav" role="tablist" aria-label={lang === 'en' ? 'Settings sections' : '设置分区'}>
         {([

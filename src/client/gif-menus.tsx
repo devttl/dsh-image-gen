@@ -7,7 +7,7 @@ import { GIF_SPEED_MAX, GIF_SPEED_MIN, GIF_SPEED_STEP, formatSpeed, gifDownloadL
  * trigger. Escape is taken in the capture phase and stopped, so the lightbox
  * listening on the window stays open.
  */
-function useDismiss(open: boolean, close: () => void, root: RefObject<HTMLElement>, trigger: RefObject<HTMLElement>): void {
+function useDismiss(open: boolean, close: () => void, root: RefObject<HTMLElement | null>, trigger: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: Event) => {

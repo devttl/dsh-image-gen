@@ -68,7 +68,7 @@ export function useGifCard({ lang, original, attachmentMediaType, attachmentBlob
   const [vaultBlob, setVaultBlob] = useState<Blob>()
   const [vaultGone, setVaultGone] = useState(false)
   /** The vault fetch in flight, for a regeneration that starts before it lands. */
-  const vaultBlobRef = useRef<Promise<Blob | undefined>>()
+  const vaultBlobRef = useRef<Promise<Blob | undefined> | undefined>(undefined)
   const goneRef = useRef(onOriginalGone)
   goneRef.current = onOriginalGone
 

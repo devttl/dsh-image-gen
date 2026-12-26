@@ -100,6 +100,7 @@ literal.
 
 - `files` in `package.json` is the source of truth for the published tarball. Add any new
   runtime module, locale, or asset there, then verify with `pnpm run pack:check`.
-- `engines.dsh` is intentionally absent; the bundle targets the DSH 0.2 settings/runtime
-  interfaces described in `CONTRIBUTING.md`.
+- `engines.dsh` declares the supported runtime line (`^0.4.0-alpha.1`). The client uses
+  DSH 0.4's `plugins.bundle.config` seat and module `meta.stylesheets`, while keeping the
+  legacy settings slot and main panel registration for older hosts.
 - `undici` is a real runtime dependency; everything else is a peer, dev, or bundled dependency.

@@ -1,16 +1,18 @@
-import type { ConnectionRequestRejection, ConnectionTrustRequest } from '@deepseek-ai/dsh-client-connection'
+import type { ConnectionTrustRequest } from '@deepseek-ai/dsh-client-connection'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-export type WebAdmission = (request: ConnectionTrustRequest) => ConnectionRequestRejection | 503
+/** The HTTP status a rejected admission carries; `undefined` admits the request (DSH 0.4 `PeerAdmission`). */
+export type WebAdmission = (request: ConnectionTrustRequest) => 401 | 403 | 503 | undefined
 
 /** Preserve hosts without connection admission unless the operator opts in. */
 export function resolveWebAdmission(check: WebAdmission | undefined, required: boolean): WebAdmission | undefined {
   return check ?? (required ? () => 503 : undefined)
 }
 
-// DSH 0.2 passes the authenticated Peer to the route. The 0.1 dispatcher
-// ignores auth and calls the same handler with only the request and response.
+// DSH >= 0.2 passes the authenticated Peer to the route. When a dispatcher
+// calls the handler without one, the admission callback decides (or fails
+// closed under `requireHostAdmission`).
 type ProtectedWebRoute = Omit<WebRoute, 'handler'> & {
   auth: 'required'
   handler: (req: IncomingMessage, res: ServerResponse, peer?: { readonly signal: AbortSignal }) => ReturnType<WebRoute['handler']>

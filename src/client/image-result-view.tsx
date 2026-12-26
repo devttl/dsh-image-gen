@@ -139,7 +139,7 @@ function ImageResultCard({
   // Set when the dialog regenerates from frame notes instead of the plain prompt.
   const [regenerateHint, setRegenerateHint] = useState<string>()
   const [isRegenerating, setIsRegenerating] = useState(false)
-  const regenerateControllerRef = useRef<AbortController>()
+  const regenerateControllerRef = useRef<AbortController | undefined>(undefined)
   const regenerateTextareaRef = useRef<HTMLTextAreaElement>(null)
   const lang = usePluginLanguage(locale)
 
@@ -281,7 +281,7 @@ function ImageResultCard({
   // Keep the completion attached to the preview and the original image it came back to.
   useEffect(() => { edit.dismissDone() }, [previewOpen, originId])
 
-  const currentUrlRef = useRef<string | undefined>()
+  const currentUrlRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     return () => {

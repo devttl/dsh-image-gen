@@ -117,7 +117,7 @@ describe('raw vault routes', () => {
       tools: { register: vi.fn() },
       effect: (setup: () => unknown) => { const dispose = setup(); if (typeof dispose === 'function') cleanup.push(dispose as () => void) },
       webServer: { register: (route: WebRoute) => { routes.push(route); return () => {} } },
-      connection: { requestRejection: () => undefined },
+      connection: { admit: () => ({ peer: { signal: new AbortController().signal } }) },
       credentials: { resolve: async () => undefined },
       inject: (services: readonly string[], callback: (owner: Context) => void) => { if (services.includes('webServer') || services.includes('connection')) callback(ctx as unknown as Context) },
       attachments: {

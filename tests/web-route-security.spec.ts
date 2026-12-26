@@ -7,14 +7,18 @@ import { apply } from '../src/index.js'
 import { SETTINGS_HEALTH_ROUTE, TEST_CONNECTION_ROUTE } from '../src/shared.js'
 import { withWebAdmission } from '../src/web-route.js'
 
-function harness(rejection: 401 | 403 | undefined, modernHost = false) {
+function harness(rejection: 401 | 403 | 503 | undefined, missingAdmission = false) {
   const routes: WebRoute[] = []
-  const requestRejection = vi.fn(() => rejection)
+  // DSH 0.4 `connection.admit(request)` returns either an admitted Peer or a
+  // rejection status. Every admitted request gets a live, un-aborted signal.
+  const admit = vi.fn(() => rejection === undefined
+    ? { peer: { signal: new AbortController().signal } }
+    : { rejection })
   const ctx = {
     tools: { register: vi.fn() },
     effect: (setup: () => unknown) => setup(),
     webServer: { register: (route: WebRoute) => { routes.push(route); return () => {} } },
-    connection: modernHost ? {} : { requestRejection },
+    connection: missingAdmission ? {} : { admit },
     credentials: { resolve: vi.fn(async () => ({ value: 'test-key' })) },
     inject: (services: readonly string[], callback: (owner: Context) => void) => {
       if (services.includes('webServer') || services.includes('connection')) callback(ctx)
@@ -25,8 +29,8 @@ function harness(rejection: 401 | 403 | undefined, modernHost = false) {
     },
     logger: { warn: vi.fn() },
   } as unknown as Context
-  apply(ctx, { saveToWorkspace: false, requireHostAdmission: modernHost })
-  return { routes, requestRejection }
+  apply(ctx, { saveToWorkspace: false, requireHostAdmission: missingAdmission })
+  return { routes, admit }
 }
 
 function request(): IncomingMessage {
@@ -61,8 +65,8 @@ describe('plugin web route admission', () => {
     expect(handler).toHaveBeenCalledOnce()
     expect(res.statusCode).toBe(200)
   })
-  it.each([401, 403] as const)('applies host rejection %i to every registered route before dispatch', async rejection => {
-    const { routes, requestRejection } = harness(rejection)
+  it.each([401, 403, 503] as const)('applies host rejection %i to every registered route before dispatch', async rejection => {
+    const { routes, admit } = harness(rejection)
     expect(routes.length).toBeGreaterThan(8)
     const statuses: Array<{ path: string; status: number }> = []
     for (const route of routes) {
@@ -71,21 +75,21 @@ describe('plugin web route admission', () => {
       statuses.push({ path: route.path, status: res.statusCode })
     }
     expect(statuses).toEqual(routes.map(route => ({ path: route.path, status: rejection })))
-    expect(requestRejection).toHaveBeenCalledTimes(routes.length)
+    expect(admit).toHaveBeenCalledTimes(routes.length)
   })
 
   it('allows a route when the host admits the request', async () => {
-    const { routes, requestRejection } = harness(undefined)
+    const { routes, admit } = harness(undefined)
     const route = routes.find(route => route.path === SETTINGS_HEALTH_ROUTE)
     expect(route).toBeDefined()
     const res = response()
     await route!.handler(request(), res)
     expect(res.statusCode).toBe(200)
-    expect(requestRejection).toHaveBeenCalledOnce()
+    expect(admit).toHaveBeenCalledOnce()
   })
 
-  it('serves connection tests and model discovery with the Peer admitted by DSH 0.2', async () => {
-    const { routes } = harness(undefined, true)
+  it('serves connection tests and model discovery with the Peer admitted by DSH 0.4', async () => {
+    const { routes } = harness(undefined)
     const route = routes.find(route => route.path === TEST_CONNECTION_ROUTE)!
     const model = 'doubao-seedream-5-5-261028'
     const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ data: [{ id: model }] }))
