@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+﻿import { useEffect, useRef, useState, type DragEvent } from 'react'
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { imageRef, type ToolCallBlock } from './image-ref.js'
 import { imageResultsFromMeta, imageVersionKey, isRasterResult, originalFromMeta, resultIdentity, type ImageResultPresentation, type RasterImageResult } from './image-result-node.js'
@@ -139,7 +139,7 @@ function ImageResultCard({
   // Set when the dialog regenerates from frame notes instead of the plain prompt.
   const [regenerateHint, setRegenerateHint] = useState<string>()
   const [isRegenerating, setIsRegenerating] = useState(false)
-  const regenerateControllerRef = useRef<AbortController>()
+  const regenerateControllerRef = useRef<AbortController | undefined>(undefined)
   const regenerateTextareaRef = useRef<HTMLTextAreaElement>(null)
   const lang = usePluginLanguage(locale)
 
@@ -157,7 +157,6 @@ function ImageResultCard({
   const baseGalleryRecord = (presentation: RasterImageResult): GalleryRecord => ({
     id: imageVersionKey(String(presentation.attachment.attachmentId), presentation.original),
     attachment: presentation.attachment,
-    ...(presentation.createdAt ? { createdAt: presentation.createdAt } : {}),
     prompt: presentation.prompt,
     provider: presentation.provider as ImageProvider,
     ...(presentation.channel === undefined ? {} : { channel: presentation.channel }),
@@ -241,7 +240,7 @@ function ImageResultCard({
   useEffect(() => {
     if (result === undefined) return
     void persistGalleryRecord(baseGalleryRecord(result))
-  }, [result?.attachment.attachmentId, result?.createdAt, sessionId])
+  }, [result?.attachment.attachmentId])
 
   useEffect(() => {
     if (!originId) return
@@ -282,7 +281,7 @@ function ImageResultCard({
   // Keep the completion attached to the preview and the original image it came back to.
   useEffect(() => { edit.dismissDone() }, [previewOpen, originId])
 
-  const currentUrlRef = useRef<string | undefined>()
+  const currentUrlRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     return () => {

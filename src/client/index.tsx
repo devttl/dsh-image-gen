@@ -19,7 +19,6 @@ export interface SettingsScope<T> {
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import {
   currentSeedreamModel,
@@ -76,7 +75,8 @@ import {
 import { conversationRegenerateRequest } from './conversation-regenerate.js'
 import { parseExtraFields, parseSizeTable } from './output-settings.js'
 import { DEFAULT_COMPAT_QUALITIES, validateOfficialSize } from '../openai-output.js'
-import { ImageProviderPill, PROVIDER_PILL_STYLE, type ProviderPillFace } from './provider-pill.js'
+import { ImageProviderPill, type ProviderPillFace } from './provider-pill.js'
+import { PROVIDER_PILL_STYLE } from './provider-pill-style.js'
 import { writeSetting } from './settings-write.js'
 import { parseProxyEndpoint, type ProviderProxyMode, type ProviderProxySettings } from '../proxy-settings.js'
 import { StudioShortcutButton, type SidebarRightFace } from './studio-shortcut.js'
@@ -180,7 +180,7 @@ interface SettingsFace {
   locale?: LocaleService | undefined
   credentialEvents?: CredentialEvents | undefined
 }
-type SettingsCardProps = PropsRuntime<'settings.plugins.tab'> & InjectFace<SettingsFace>
+type SettingsCardProps = InjectFace<SettingsFace> & { view?: 'summary' | 'page' | undefined }
 type SlotInject = (key: string, factory: () => () => void) => void
 
 interface ModernUiConversation {
@@ -2198,29 +2198,6 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
               <div id={advancedPanelId} hidden={!advancedExpanded} className="dsh-ig-provider-body">
                 {advancedExpanded ? <>
                   {renderProxyPanel()}
-                  <div className="dsh-ig-proxy-panel-head">
-                    <span className="dsh-ig-section-title">{t('tldrawSection')}</span>
-                  </div>
-                  <label className="dsh-ig-field">
-                    <span className="dsh-ig-label">{t('tldrawLicenseKey')}</span>
-                    <input
-                      className="dsh-ig-input"
-                      type="text"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={tldrawLicenseKey}
-                      onChange={event => { setTldrawLicenseKey(event.target.value) }}
-                      onBlur={() => { commitTldrawLicenseKey() }}
-                      onKeyDown={event => { if (event.key === 'Enter') commitTldrawLicenseKey() }}
-                      placeholder="tldraw-..."
-                      disabled={!settingsWritable}
-                    />
-                    <span className="dsh-ig-hint">
-                      {t('tldrawLicenseHint')}{' '}
-                      <a className="dsh-ig-link" href="https://tldraw.dev/get-a-license/trial" target="_blank" rel="noopener noreferrer">{t('getTldrawLicense')}</a>
-                    </span>
-                    {tldrawMessage.length > 0 ? <p className={`dsh-ig-status${tldrawMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{tldrawMessage}</p> : null}
-                  </label>
                 </> : null}
               </div>
             </div>
