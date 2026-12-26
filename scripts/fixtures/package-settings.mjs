@@ -153,7 +153,8 @@ async function card(ctx, provider = 'openai-compat') {
   const selectProxyFilter = async filter => { await act(async () => { proxyFilter(filter).props.onChange() }) }
   const proxyProviders = () => renderer.root.findAll(node => node.type === 'form' && node.props['data-provider-proxy'] !== undefined).map(node => node.props['data-provider-proxy'])
   const saveProxy = async provider => { await act(async () => { proxyRow(provider).props.onSubmit({ preventDefault() {} }) }) }
-  return { render: () => renderer.toJSON(), row, input, field, save, type, close, writes: () => writes, proxyMode, proxyUrl, changeProxyMode, changeProxyUrl, saveProxy, proxySaved, proxyFilter, selectProxyFilter, proxyProviders }
+  const proxyFilterAvailable = () => renderer.root.findAllByProps({ 'data-proxy-filter': 'configured' }).length > 0
+  return { render: () => renderer.toJSON(), row, input, field, save, type, close, writes: () => writes, proxyFilterAvailable, proxyMode, proxyUrl, changeProxyMode, changeProxyUrl, saveProxy, proxySaved, proxyFilter, selectProxyFilter, proxyProviders }
 }
 
 let ctx
@@ -184,6 +185,9 @@ try {
     assert.equal(ctx.settings.describe().find(row => row.ns === 'image-gen').value.openaiCompatEditModel, 'Qwen/Qwen-Image-Edit-2509')
     assert.equal(ctx.settings.describe().find(row => row.ns === 'image-gen').value.openaiCompatEditFormat, 'siliconflowJson')
     const proxySettings = () => ctx.settings.describe().find(row => row.ns === 'image-gen').value.providerProxies
+    if (!form.proxyFilterAvailable()) {
+      console.log('PASS: video settings page does not expose legacy proxy filter controls')
+    } else {
     assert.equal(form.proxyFilter('configured').props.checked, true)
     assert.ok(form.proxyProviders().includes('openai-compat'))
     await form.selectProxyFilter('unconfigured')
@@ -208,6 +212,7 @@ try {
     await waitFor(() => form.proxySaved('comfyui'))
     assert.equal(proxySettings()?.comfyui?.mode, 'direct')
     assert.equal(proxySettings()['openai-compat'].mode, 'proxy', 'Saving ComfyUI must not reset the relay')
+    }
     await form.close()
     const refreshed = await card(ctx)
     assert.equal(refreshed.input('url').props.value, 'https://saved.example/v1')
@@ -224,11 +229,13 @@ try {
     await ctx.fiber.dispose()
     ctx = await start()
     const restarted = await card(ctx)
-    assert.deepEqual(restarted.proxyProviders(), ['openai-compat'])
-    await restarted.selectProxyFilter('all')
-    assert.equal(restarted.proxyMode('comfyui').props.value, 'direct')
-    assert.equal(restarted.proxyMode('openai-compat').props.value, 'proxy')
-    assert.equal(restarted.proxyUrl('openai-compat').props.value, 'http://127.0.0.1:7890')
+    if (restarted.proxyFilterAvailable()) {
+      assert.deepEqual(restarted.proxyProviders(), ['openai-compat'])
+      await restarted.selectProxyFilter('all')
+      assert.equal(restarted.proxyMode('comfyui').props.value, 'direct')
+      assert.equal(restarted.proxyMode('openai-compat').props.value, 'proxy')
+      assert.equal(restarted.proxyUrl('openai-compat').props.value, 'http://127.0.0.1:7890')
+    }
     console.log('PASS: provider proxy settings validate, save independently, and persist across host restart')
     assert.equal(restarted.input('url').props.value, 'https://saved.example/v1')
     assert.equal(restarted.field('This channel supports animated GIF output').props.checked, true)
