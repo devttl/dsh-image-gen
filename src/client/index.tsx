@@ -847,6 +847,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   const [providerMessage, setProviderMessage] = useState('')
   const [providerMessageIsError, setProviderMessageIsError] = useState(false)
   const [advancedExpanded, setAdvancedExpanded] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<'image' | 'video' | 'advanced'>('image')
   const [proxyFilter, setProxyFilter] = useState<ProviderProxyFilter>('configured')
   const proxyPanelId = useId()
   const advancedPanelId = useId()
@@ -2096,7 +2097,13 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
           <span className="dsh-ig-desc">{t('description')}</span>
         </span>
       </div>
-      <div className="dsh-ig-body">
+       <div className="dsh-ig-body">
+          <div className="dsh-ig-settings-tabs" role="tablist" aria-label={lang === 'en' ? 'Image settings sections' : '图像设置分区'}>
+            <button type="button" role="tab" aria-selected={settingsTab === 'image'} className={settingsTab === 'image' ? 'is-active' : ''} onClick={() => setSettingsTab('image')}>{lang === 'en' ? 'Image settings' : '图片设置'}</button>
+            <button type="button" role="tab" aria-selected={settingsTab === 'video'} className={settingsTab === 'video' ? 'is-active' : ''} onClick={() => setSettingsTab('video')}>{lang === 'en' ? 'Video settings' : '视频设置'}</button>
+            <button type="button" role="tab" aria-selected={settingsTab === 'advanced'} className={settingsTab === 'advanced' ? 'is-active' : ''} onClick={() => setSettingsTab('advanced')}>{lang === 'en' ? 'Advanced' : '高级设置'}</button>
+          </div>
+          <section hidden={settingsTab !== 'image'}>
           {settingsMessage !== undefined ? <p className="dsh-ig-status dsh-ig-status-readonly" role="note">{settingsMessage}</p> : null}
           <div className="dsh-ig-field">
             <span className="dsh-ig-label">{t('defaultProvider')}</span>
@@ -2146,13 +2153,6 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
               </label>
               <span className="dsh-ig-hint">{t('saveToWorkspaceHint')}</span>
             </div>
-            <div className="dsh-ig-field">
-              <label className="dsh-ig-check-row">
-                <input type="checkbox" checked={saveVideoToWorkspace} onChange={event => { toggleSaveToWorkspace('saveVideoToWorkspace', event.target.checked) }} disabled={!settingsWritable} />
-                <span className="dsh-ig-label">{t('saveVideoToWorkspace')}</span>
-              </label>
-              <span className="dsh-ig-hint">{t('saveVideoToWorkspaceHint')}</span>
-            </div>
             {saveToWorkspace || saveVideoToWorkspace ? (
               <label className="dsh-ig-field">
                 <span className="dsh-ig-label">{t('folder')}</span>
@@ -2186,6 +2186,24 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
               {uiMessage.length > 0 ? <p className={`dsh-ig-status${uiMessageIsError ? ' dsh-ig-status-error' : ''}`} role="status">{uiMessage}</p> : null}
             </div>
           </div>
+          </section>
+          <section hidden={settingsTab !== 'video'}>
+            <div className="dsh-ig-section">
+              <span className="dsh-ig-section-title">{lang === 'en' ? 'Video generation' : '视频生成'}</span>
+              <label className="dsh-ig-field">
+                <span className="dsh-ig-label">{t('videoModel')}</span>
+                <input className="dsh-ig-input" value={rows['openai-compat'].videoModel} onChange={event => updateRow('openai-compat', { videoModel: event.target.value })} disabled={!settingsWritable} />
+                <span className="dsh-ig-hint">{t('videoModelHint')}</span>
+              </label>
+              <button type="button" className="dsh-ig-save" disabled={!settingsWritable || rows['openai-compat'].saving} onClick={() => void saveProviderRow('openai-compat')}>{rows['openai-compat'].saving ? t('saving') : t('save')}</button>
+            </div>
+            <div className="dsh-ig-section">
+              <span className="dsh-ig-section-title">{t('workspaceSection')}</span>
+              <label className="dsh-ig-check-row"><input type="checkbox" checked={saveVideoToWorkspace} onChange={event => { toggleSaveToWorkspace('saveVideoToWorkspace', event.target.checked) }} disabled={!settingsWritable} /><span className="dsh-ig-label">{t('saveVideoToWorkspace')}</span></label>
+              <span className="dsh-ig-hint">{t('saveVideoToWorkspaceHint')}</span>
+            </div>
+          </section>
+          <section hidden={settingsTab !== 'advanced'}>
           <div className="dsh-ig-providers">
             <div className="dsh-ig-provider-row">
               <div className="dsh-ig-provider-head-row">
@@ -2203,6 +2221,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
               </div>
             </div>
           </div>
+          </section>
         </div>
     </li>
   )
