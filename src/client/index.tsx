@@ -61,6 +61,7 @@ import { GeneratedImageCard, GeneratedImagesCard, PromotedImageResultNode, type 
 export { GeneratedImageCard, GeneratedImagesCard, PromotedImageResultNode } from './image-result-view.js'
 import { DICT, type DictKey } from './plugin-i18n.js'
 import { createCanvasSessionSelection, startConversationLandings, type CanvasSessions, type CanvasSessionSelection } from './tl/conversation-landings.js'
+import { customChannelProposalDefinition, CustomChannelProposalCard } from './custom-channel-card.js'
 import {
   IMAGE_RESULT_NODE_KIND,
   createImageResultDefinition,
@@ -201,7 +202,7 @@ type SettingsCardProps =
 type SlotInject = (key: string, factory: () => () => void) => void
 
 interface ModernUiConversation {
-  events: { register(definition: ReturnType<typeof createImageResultDefinition>): () => void }
+  events: { register(definition: ReturnType<typeof createImageResultDefinition> | typeof customChannelProposalDefinition): () => void }
 }
 
 /** Right-sidebar tab-type registration id (DSH 0.1.5 `sidebarRightTabs`). */
@@ -376,6 +377,12 @@ export function apply(ctx: Context): void {
         key: IMAGE_RESULT_NODE_KIND,
         inject: () => ({ locale }),
       }, PromotedImageResultNode))
+      owner.effect(() => uiConversation.events.register(customChannelProposalDefinition), 'dsh-image-gen: custom image channel proposal node')
+      ;(owner.slots.inject as SlotInject)('conversation.chat.node', () => ownerRegister({
+        name: 'conversation.chat.node',
+        key: customChannelProposalDefinition.kind,
+        inject: () => ({ scope, credentials: credentialsProxy }),
+      }, CustomChannelProposalCard))
     },
   )
 
