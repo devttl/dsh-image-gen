@@ -78,6 +78,11 @@ describe('workbench styles (#130)', () => {
     expect(clientEntrySource).toContain('</div>')
   })
 
+  it('hides the duplicate settings hero on the DSH plugin detail page', () => {
+    expect(clientEntrySource).toContain('{props.view === undefined ? <div className="dsh-ig-settings-hero">')
+    expect(clientEntrySource).toContain('className="dsh-ig-title">{t(\'title\')}</span>')
+  })
+
   it('provides independent controls for the image plugin navigation entries', () => {
     for (const key of ['showConversationGallery', 'showConversationStudio', 'showConversationInspiration', 'showConversationFavorites', 'showGallerySidebar', 'showRightSidebarStudio']) {
       expect(clientEntrySource).toContain(key)

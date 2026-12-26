@@ -2148,12 +2148,10 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
 
   return (
     <div className="dsh-ig-card dsh-ig-settings-card">
-      <div className="dsh-ig-settings-hero">
-        {props.view === undefined ? (
-          <button type="button" className="dsh-ig-settings-back" onClick={() => props.onBack?.()}>
-            <ArrowLeft size={16}/><span>{t('settingsBack')}</span>
-          </button>
-        ) : null}
+      {props.view === undefined ? <div className="dsh-ig-settings-hero">
+        <button type="button" className="dsh-ig-settings-back" onClick={() => props.onBack?.()}>
+          <ArrowLeft size={16}/><span>{t('settingsBack')}</span>
+        </button>
         <div className="dsh-ig-settings-title-row">
           <span className="dsh-ig-settings-title-icon"><Sparkles size={18}/></span>
           <span className="dsh-ig-head-text">
@@ -2161,8 +2159,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
             <span className="dsh-ig-desc">{t('settingsPageHint')}</span>
           </span>
         </div>
-        {props.view === 'page' ? <PluginBundleUpdateNotice view="page" locale={props.locale} /> : null}
-      </div>
+      </div> : null}
       <nav className="dsh-ig-settings-nav" role="tablist" aria-label={lang === 'en' ? 'Settings sections' : '设置分区'}>
         {([
           ['general', Settings2, 'settingsGeneral'],
