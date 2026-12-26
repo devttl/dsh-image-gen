@@ -12,7 +12,6 @@ import {
   Download,
   Expand,
   FileText,
-  Frame,
   FolderOpen,
   Heart,
   ImagePlus,
@@ -1927,42 +1926,13 @@ export const StudioView: FC<{
                 <div ref={setCanvasToolbarHost} className="dsh-ig-fabric-canvas dsh-ig-fabric-toolbar-host" />
               </div>
             </div>
-            {/* Canvas-surface toggle sits centered so the entry point to the
-             * infinite canvas reads at a glance in both surfaces. */}
-            <div className="dsh-ig-canvas-toolbar-center">
-              <button
-                type="button"
-                className={canvasSurface === 'infinite' ? 'is-active' : ''}
-                onClick={() => {
-                  if (canvasSurface === 'infinite') {
-                    // Back to preview: restore the panel exactly as it was
-                    // before the canvas folded it.
-                    setGenerateCollapsed(generatePanelBeforeInfiniteRef.current)
-                    setCanvasSurface('preview')
-                    return
-                  }
-                  // Into the infinite canvas: fold the generate panel so the
-                  // surface gets the full width; reopening restores it.
-                  generatePanelBeforeInfiniteRef.current = generateCollapsed
-                  setGenerateCollapsed(true)
-                  setCanvasSurface('infinite')
-                }}
-                title={t('infiniteCanvas')}
-              >
-                <Frame size={14} />
-                <span>{t('infiniteCanvas')}</span>
-              </button>
-              {/* Preview-only view controls ride the center cluster too, so
-               * fit/zoom live beside the surface toggle instead of being
-               * buried among the right-side actions. */}
-              {canvasSurface === 'preview' && (<>
-                <span className="dsh-ig-toolbar-divider" />
-                <button type="button" className={fit ? 'is-active' : ''} onClick={resetFit}>{t('fit')} <ChevronDown size={13} /></button>
-                <button type="button" onClick={() => { setFit(false); setZoom(value => Math.max(25, value - 25)) }} title="Zoom out"><ZoomOut size={16} /></button>
-                <span className="dsh-ig-zoom-display">{fit ? 'AUTO' : `${Math.round(zoom)}%`}</span>
-                <button type="button" onClick={() => { setFit(false); setZoom(value => Math.min(500, value + 25)) }} title="Zoom in"><ZoomIn size={16} /></button>
-              </>)}
-            </div>
+            {!canvasOnly && <div className="dsh-ig-canvas-toolbar-center">
+              <span className="dsh-ig-toolbar-divider" />
+              <button type="button" className={fit ? 'is-active' : ''} onClick={resetFit}>{t('fit')} <ChevronDown size={13} /></button>
+              <button type="button" onClick={() => { setFit(false); setZoom(value => Math.max(25, value - 25)) }} title="Zoom out"><ZoomOut size={16} /></button>
+              <span className="dsh-ig-zoom-display">{fit ? 'AUTO' : `${Math.round(zoom)}%`}</span>
+              <button type="button" onClick={() => { setFit(false); setZoom(value => Math.min(500, value + 25)) }} title="Zoom in"><ZoomIn size={16} /></button>
+            </div>}
             <div className="dsh-ig-canvas-toolbar-right">
               {canvasSurface === 'infinite' && (
                 <button type="button" onClick={() => setShowClearCanvasModal(true)} title={t('clearCanvas')}>
