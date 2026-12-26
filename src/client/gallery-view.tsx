@@ -1504,7 +1504,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
             </div>
           )
         ) : activeTab === 'canvas' ? (
-          <CanvasOnlyView locale={locale} />
+          <CanvasOnlyView locale={locale} credentialEvents={credentialEvents} workspace={activeWorkspace} />
         ) : activeTab === 'video-studio' ? (
           <VideoStudio lang={lang} initialPrompt={videoDraft} workspaceId={videoWorkspace?.workspaceId} />
         ) : activeTab === 'inspiration' ? (

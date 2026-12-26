@@ -1,12 +1,6 @@
-import { useMemo } from 'react'
-import { StudioTlCanvas } from './tl/studio-tl-canvas.js'
+import { StudioView } from './studio-view.js'
 import type { LocaleService } from './gallery-view.js'
 
-export function CanvasOnlyView({ locale, active = true }: { locale?: LocaleService | undefined; active?: boolean }) {
-  const lang = useMemo<'zh' | 'en'>(() => locale?.getSnapshot?.().active?.startsWith('en') ? 'en' : 'zh', [locale])
-  return (
-    <section className="dsh-ig-canvas-only" aria-label={lang === 'en' ? 'Infinite canvas' : '无限画布'}>
-      <StudioTlCanvas lang={lang} active={active} />
-    </section>
-  )
+export function CanvasOnlyView({ locale, credentialEvents, workspace }: { locale?: LocaleService | undefined; credentialEvents?: { listen(callback: () => void): () => void } | undefined; workspace?: { workspaceId?: string; path?: string; title?: string; sessionIds?: readonly string[] } | null | undefined }) {
+  return <StudioView locale={locale} credentialEvents={credentialEvents} workspace={workspace} initialCanvasSurface="infinite" canvasOnly showInfiniteCanvasHint={false} />
 }

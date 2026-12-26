@@ -226,9 +226,11 @@ export const StudioView: FC<{
   onOpenInfiniteCanvasApplied?(): void
   onOpenInspiration?(): void
   onOpenSettings?(): void
+  /** Infinite canvas mode keeps recent items and Fabric toolbar but hides generation controls/results. */
+  canvasOnly?: boolean
   onCanvasSurfaceChange?(surface: 'preview' | 'infinite'): void
   canvasActive?: boolean
-}> = ({ locale, credentialEvents, workspace, initialPrompt, initialReference, initialCanvasSurface, onCanvasSurfaceChange, canvasActive = true, showInfiniteCanvasHint, openInfiniteCanvasRequest, onOpenInfiniteCanvasApplied, onInitialPromptApplied, onInitialReferenceApplied, onOpenInspiration, onOpenSettings }) => {
+}> = ({ locale, credentialEvents, workspace, initialPrompt, initialReference, initialCanvasSurface, onCanvasSurfaceChange, canvasActive = true, showInfiniteCanvasHint, openInfiniteCanvasRequest, onOpenInfiniteCanvasApplied, onInitialPromptApplied, onInitialReferenceApplied, onOpenInspiration, onOpenSettings, canvasOnly = false }) => {
   const [lang, setLang] = useState<'zh' | 'en'>(() => locale?.getSnapshot?.().active?.startsWith('en') ? 'en' : 'zh')
   const [config, setConfig] = useState<StudioConfigResponse | null>(null)
   const [configLoading, setConfigLoading] = useState(true)
@@ -1976,7 +1978,7 @@ export const StudioView: FC<{
               {canvasSurface === 'preview' && (
                 <button type="button" onClick={() => setLightboxOpen(true)} title={t('fullscreen')} disabled={selected === null}><Expand size={16} /></button>
               )}
-              {generateCollapsed && (
+              {!canvasOnly && generateCollapsed && (
                 <button
                   type="button"
                   onClick={() => { setGenerateCollapsed(false) }}
@@ -2136,7 +2138,7 @@ export const StudioView: FC<{
           </>}
         </main>
 
-        {!generateCollapsed && (
+        {!canvasOnly && !generateCollapsed && (
         <aside className="dsh-ig-generate-panel">
           <div className="dsh-ig-panel-title">
             <span>{t('generatePanel')}</span>
