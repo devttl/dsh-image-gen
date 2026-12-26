@@ -71,6 +71,13 @@ describe('workbench styles (#130)', () => {
     expect(PLUGIN_STYLE).toContain('.dsh-ig-version-update-pill')
   })
 
+  it('lets the DSH plugin detail page own settings scrolling', () => {
+    expect(PLUGIN_STYLE).toContain('.dsh-ig-settings-card{box-sizing:border-box;width:min(100%,1180px);max-width:100%;margin:0 auto')
+    expect(PLUGIN_STYLE).not.toContain('max-height:calc(100vh - 24px);overflow-y:auto')
+    expect(clientEntrySource).toContain('<div className="dsh-ig-card dsh-ig-settings-card">')
+    expect(clientEntrySource).toContain('</div>')
+  })
+
   it('provides independent controls for the image plugin navigation entries', () => {
     for (const key of ['showConversationGallery', 'showConversationStudio', 'showConversationInspiration', 'showConversationFavorites', 'showGallerySidebar', 'showRightSidebarStudio']) {
       expect(clientEntrySource).toContain(key)

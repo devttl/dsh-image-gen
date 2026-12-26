@@ -1,6 +1,6 @@
 export const PLUGIN_STYLE = `
 .dsh-ig-card{list-style:none;border:0;background:none;padding:0}
-.dsh-ig-settings-card{box-sizing:border-box;width:min(100%,1180px);max-height:calc(100vh - 24px);overflow-y:auto;margin:0 auto;padding:20px 28px 36px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,currentColor 18%,transparent) transparent}.dsh-ig-settings-card::-webkit-scrollbar{width:6px}.dsh-ig-settings-card::-webkit-scrollbar-thumb{border-radius:999px;background:color-mix(in srgb,currentColor 16%,transparent)}
+.dsh-ig-settings-card{box-sizing:border-box;width:min(100%,1180px);max-width:100%;margin:0 auto;padding:20px 28px 36px;overscroll-behavior:auto}
 .dsh-ig-settings-hero{position:relative;display:flex;align-items:flex-start;gap:16px;padding:0 0 20px}
 .dsh-ig-settings-back{display:inline-flex;align-items:center;gap:7px;flex:none;height:34px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2,#e4e8ef);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#f7f8fb);color:var(--dsw-alias-label-secondary,#566176);font:inherit;font-size:12px;font-weight:550;cursor:pointer;transition:background .16s,border-color .16s,color .16s,transform .16s}
 .dsh-ig-settings-back:hover{background:var(--dsw-alias-bg-layer-1,#fff);border-color:var(--dsw-alias-brand-primary,#4c78ff);color:var(--dsw-alias-label-primary,inherit);transform:translateX(-2px)}

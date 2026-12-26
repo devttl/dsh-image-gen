@@ -2147,7 +2147,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   }
 
   return (
-    <li className="dsh-ig-card dsh-ig-settings-card">
+    <div className="dsh-ig-card dsh-ig-settings-card">
       <div className="dsh-ig-settings-hero">
         {props.view === undefined ? (
           <button type="button" className="dsh-ig-settings-back" onClick={() => props.onBack?.()}>
@@ -2308,7 +2308,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
              {renderProxyPanel()}
            </section>
          </div>
-     </li>
+    </div>
   )
 }
 
