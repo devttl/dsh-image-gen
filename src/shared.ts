@@ -223,6 +223,7 @@ export function isSubscriptionProvider(provider: ImageProvider): provider is Sub
 /** Providers supported by the first browser workbench release. */
 export const CLOUD_IMAGE_PROVIDERS = ['google', 'openai', 'openai-compat', 'seedream', 'dashscope', 'xai', 'zhipu'] as const
 export type CloudImageProvider = typeof CLOUD_IMAGE_PROVIDERS[number]
+import type { CustomImageProtocol } from './custom-image-protocol.js'
 
 /** Normalize the relay model list while keeping the legacy default model selectable. */
 export function resolveOpenAICompatModels(config: {
@@ -254,6 +255,7 @@ export interface OpenAICompatChannel {
   editFormat?: 'multipart' | 'jsonImageUrlArray' | 'formReferenceImages' | 'siliconflowJson' | 'modelscopeAsync' | 'openrouterJson'
   editExtra?: Record<string, unknown>
   sizes?: Record<string, Record<string, string>>
+  customProtocol?: CustomImageProtocol
 }
 
 export interface OpenAICompatChannelSource {
@@ -270,6 +272,7 @@ export interface OpenAICompatChannelSource {
   openaiCompatEditFormat?: 'multipart' | 'jsonImageUrlArray' | 'formReferenceImages' | 'siliconflowJson' | 'modelscopeAsync' | 'openrouterJson'
   openaiCompatEditExtra?: Record<string, unknown>
   openaiCompatSizes?: Record<string, Record<string, string>>
+  openaiCompatCustomProtocol?: CustomImageProtocol
   openaiCompatChannels?: readonly OpenAICompatChannel[]
   openaiCompatActiveChannel?: string
 }
@@ -298,6 +301,7 @@ export function resolveOpenAICompatChannels(source: OpenAICompatChannelSource): 
     editFormat: source.openaiCompatEditFormat ?? 'multipart',
     editExtra: source.openaiCompatEditExtra ?? {},
     sizes: source.openaiCompatSizes ?? {},
+    ...(source.openaiCompatCustomProtocol !== undefined ? { customProtocol: source.openaiCompatCustomProtocol } : {}),
   }
   const channels = [legacy]
   const seen = new Set([legacy.id])
@@ -322,6 +326,7 @@ export function resolveOpenAICompatChannels(source: OpenAICompatChannelSource): 
       editFormat: entry.editFormat ?? 'multipart',
       editExtra: entry.editExtra ?? {},
       sizes: entry.sizes ?? {},
+      ...(entry.customProtocol !== undefined ? { customProtocol: entry.customProtocol } : {}),
     })
   }
   return channels

@@ -3,6 +3,7 @@ import z from '@deepseek-ai/schemastery'
 import { compatEditFormat } from './watermark.js'
 import type { ProviderProxySettings } from './proxy-settings.js'
 import type { CompatEditFormat } from './openai-compatible.js'
+import type { CustomImageProtocol } from './custom-image-protocol.js'
 
 import {
   ARK_BACKGROUND_MODES,
@@ -124,6 +125,8 @@ export interface Config {
   openaiCompatQualityOptions?: string[]
   /** Generation-only JSON fields, merged last (e.g. watermark: false). */
   openaiCompatExtraBody?: Record<string, unknown>
+  /** Declarative JSON request/response template for custom sync image APIs. */
+  openaiCompatCustomProtocol?: CustomImageProtocol
   /** JSON edit sizing stays auto unless the relay supports selected dimensions. */
   openaiCompatEditSizeMode?: 'auto' | 'selected'
   /**
@@ -258,6 +261,7 @@ export const Config = z.object({
     editFormat: z.union([z.const('multipart'), z.const('jsonImageUrlArray'), z.const('formReferenceImages'), z.const('siliconflowJson'), z.const('modelscopeAsync'), z.const('openrouterJson')]).default('multipart'),
     editExtra: z.dict(z.any()).default({}),
     sizes: z.dict(z.dict(z.string())).default({}),
+    customProtocol: z.dict(z.any()).default({}),
   })).default([])),
   openaiCompatActiveChannel: volatile(z.string().default('')),
   openaiCompatSupportsGif: volatile(z.boolean().default(false)),
@@ -265,6 +269,7 @@ export const Config = z.object({
   openaiCompatQuality: volatile(z.string().default('')),
   openaiCompatQualityOptions: volatile(z.array(z.string()).default(['auto', 'low', 'medium', 'high'])),
   openaiCompatExtraBody: volatile(z.dict(z.any()).default({})),
+  openaiCompatCustomProtocol: volatile(z.dict(z.any()).default({})),
   openaiCompatEditSizeMode: volatile(z.union(['auto', 'selected']).default('auto')),
   openaiCompatEditFormat: volatile(z.union([z.const('multipart'), z.const('jsonImageUrlArray'), z.const('formReferenceImages'), z.const('siliconflowJson'), z.const('modelscopeAsync'), z.const('openrouterJson')]).default('multipart')),
   openaiCompatEditExtra: volatile(z.dict(z.any()).default({})),
@@ -301,7 +306,7 @@ export const Config = z.object({
 export function resolveProvider(config: Config):
   | { provider: 'google'; apiKeyEnv: string; model: string; endpoint: string; native: boolean; aspectRatio: AspectRatio; imageSize: ImageSize }
   | { provider: 'openai'; apiKeyEnv: string; model: string; baseURL: string; imageSize: string }
-  | { provider: 'openai-compat'; apiKeyEnv: string; model: string; baseURL: string; imageSize: string; editFormat: CompatEditFormat; editExtra: Record<string, unknown> }
+  | { provider: 'openai-compat'; apiKeyEnv: string; model: string; baseURL: string; imageSize: string; editFormat: CompatEditFormat; editExtra: Record<string, unknown>; customProtocol?: CustomImageProtocol }
   | { provider: 'seedream'; apiKeyEnv: string; model: string; baseURL: string; imageSize: string; arkOptions: ArkOutputOptions }
   | { provider: 'dashscope'; apiKeyEnv: string; model: string; endpoint: string; imageSize: string }
   | { provider: 'xai'; apiKeyEnv: string; model: string; baseURL: string; imageSize: string }
@@ -320,7 +325,7 @@ export function resolveProvider(config: Config):
       // An empty model is allowed: a compatible relay that has a server-side
       // default image model can be used without naming one here.
       const model = config.openaiCompatModel?.trim() ?? ''
-      return { provider: 'openai-compat', apiKeyEnv: OPENAI_COMPAT_API_KEY_ENV, model, baseURL, imageSize: '1024x1024', editFormat: compatEditFormat(config), editExtra: config.openaiCompatEditExtra ?? {} }
+      return { provider: 'openai-compat', apiKeyEnv: OPENAI_COMPAT_API_KEY_ENV, model, baseURL, imageSize: '1024x1024', editFormat: compatEditFormat(config), editExtra: config.openaiCompatEditExtra ?? {}, ...(config.openaiCompatCustomProtocol !== undefined && Object.keys(config.openaiCompatCustomProtocol).length > 0 ? { customProtocol: config.openaiCompatCustomProtocol } : {}) }
     }
     case 'seedream': {
       const seedreamBackground = config.seedreamBackground ?? 'opaque'
@@ -380,6 +385,7 @@ export function withOpenAICompatChannel(config: Config, channelId?: string): Con
     openaiCompatEditSizeMode: channel.editSizeMode ?? 'auto',
     openaiCompatEditFormat: channel.editFormat ?? 'multipart',
     openaiCompatEditExtra: channel.editExtra ?? {},
+    openaiCompatCustomProtocol: channel.customProtocol ?? {},
     openaiCompatSizes: channel.sizes ?? {},
     openaiCompatActiveChannel: channel.id,
   }

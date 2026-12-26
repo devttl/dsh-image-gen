@@ -675,8 +675,9 @@ export function apply(ctx: Context, config: Config = {}): void {
       signal,
       ...(size === undefined ? {} : { size }),
       ...(quality === undefined ? {} : { quality }),
-      ...(extraBody === undefined ? {} : { extraBody }),
-      ...(arkOptions === undefined ? {} : { arkOptions }),
+       ...(extraBody === undefined ? {} : { extraBody }),
+       ...(active.provider === 'openai-compat' && active.customProtocol !== undefined ? { customProtocol: active.customProtocol } : {}),
+       ...(arkOptions === undefined ? {} : { arkOptions }),
       // The ModelScope async format also switches generation to the task flow (#140).
       ...(asyncTask ? { asyncImages: true } : {}),
       // A polled task can run for minutes, so it gets the long default timeout like a GIF.
