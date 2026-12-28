@@ -174,9 +174,10 @@ export const GIF_TEXT = {
 export type GifTextKey = keyof typeof GIF_TEXT.zh
 export type GifT = (key: GifTextKey, params?: Record<string, string>) => string
 
-export function gifT(lang: 'zh' | 'en'): GifT {
+export function gifT(lang: 'zh' | 'en' | 'fr' | 'ru'): GifT {
+  const table = lang === 'zh' ? GIF_TEXT.zh : GIF_TEXT.en
   return (key, params) => {
-    let text: string = GIF_TEXT[lang][key]
+    let text: string = table[key]
     for (const [name, value] of Object.entries(params ?? {})) text = text.replace(`{${name}}`, value)
     return text
   }

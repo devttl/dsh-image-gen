@@ -1,16 +1,16 @@
-import type { Context } from '@deepseek-ai/cordis'
+﻿import type { Context } from '@deepseek-ai/cordis'
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { copyFile, link, mkdir, open, readFile, readdir, realpath, rename, unlink, writeFile, type FileHandle } from 'node:fs/promises'
+import { access, copyFile, link, mkdir, open, readFile, readdir, realpath, rename, unlink, writeFile, type FileHandle } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { videoInfo } from './video-mp4.js'
 import { MAX_VIDEO_BYTES } from './video-api.js'
 import { prepareWorkspaceImageDir } from './workspace-save.js'
-import { resolveDshHome } from './vault-store.js'
-import type { VideoAsset } from './shared.js'
+import { resolveDshHome } from './dsh-home.js'
+import type { VideoAsset, VideoHistoryAsset } from './shared.js'
 
 type VideoSource =
   | { ref: FileAttachmentRef; savedTo?: string; sha256?: never }
@@ -18,6 +18,8 @@ type VideoSource =
 
 export type StoredVideo = VideoSource & {
   clipIds?: string[]
+  reference?: VideoHistoryAsset['reference']
+  storyboard?: VideoHistoryAsset['storyboard']
   owner: string
   asset: VideoAsset
   elapsed: number
@@ -55,19 +57,32 @@ export async function readVideo(id: string): Promise<StoredVideo | undefined> {
 }
 
 /** Only surface workbench outputs here. Chat results are scoped to their session. */
-export async function videoHistory(owner: string): Promise<VideoAsset[]> {
+async function readVideoHistory(owner?: string): Promise<VideoHistoryAsset[]> {
   const dir = videoDir()
   const names = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return []
     throw error
   })
-  const assets: VideoAsset[] = []
+  const assets: VideoHistoryAsset[] = []
   for (const name of names) {
     if (!name.endsWith('.json')) continue
     const record = await readVideo(name.slice(0, -5)).catch(() => undefined)
-    if (record?.owner === owner && record.asset?.id + '.json' === name) assets.push(record.asset)
+    if (record && (owner === undefined || record.owner === owner) && record.asset?.id + '.json' === name) {
+        assets.push({ ...record.asset, ...(record.clipIds?.length ? { clipIds: record.clipIds } : {}),
+          ...(record.reference ? { reference: record.reference } : {}),
+          ...(record.storyboard ? { storyboard: record.storyboard } : {}) })
+    }
   }
   return assets.sort((a, b) => b.createdAt - a.createdAt)
+}
+
+export async function videoHistory(owner: string): Promise<VideoHistoryAsset[]> {
+  return readVideoHistory(owner)
+}
+
+/** Gallery metadata shared by browser profiles on this DSH process. */
+export async function videoGalleryHistory(): Promise<VideoHistoryAsset[]> {
+  return readVideoHistory()
 }
 
 /** Spool once so an unwritable workspace never requires a second upstream download. */
@@ -169,7 +184,25 @@ export async function exportVideo(root: string, path: string, source: string, si
     await copyFile(source, staging)
     signal.throwIfAborted()
     // Publish without overwriting an existing file or following a symlink.
-    await link(staging, target)
+    try {
+      await link(staging, target)
+    } catch (cause) {
+      // Windows can report ERROR_ACCESS_DENIED/EPERM for a hard-link collision
+      // where POSIX reports EEXIST. Preserve the public conflict contract.
+      const code = (cause as NodeJS.ErrnoException).code
+      if (code === 'EPERM' || code === 'EACCES') {
+        try {
+          await access(target)
+          const conflict = new Error(`Target already exists: ${target}`) as NodeJS.ErrnoException
+          conflict.code = 'EEXIST'
+          conflict.path = target
+          throw conflict
+        } catch (probeError) {
+          if ((probeError as NodeJS.ErrnoException).code === 'EEXIST') throw probeError
+        }
+      }
+      throw cause
+    }
     return target
   } finally {
     await unlink(staging).catch(() => {})

@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { imageRef, type ToolCallBlock } from './image-ref.js'
 import { imageResultsFromMeta, imageVersionKey, isRasterResult, originalFromMeta, resultIdentity, type ImageResultPresentation, type RasterImageResult } from './image-result-node.js'
@@ -13,7 +13,7 @@ import { saveGalleryItem } from './gallery-store.js'
 import { extensionFor, fetchGalleryItemBlob, persistGalleryRecord, type GalleryRecord } from './gallery-media.js'
 import { copyImageBlob, type LocaleService } from './gallery-view.js'
 import { fetchAttachmentBlob } from './image-cache.js'
-import { DICT, usePluginLanguage, type DictKey } from './plugin-i18n.js'
+import { DICT, pluginT, usePluginLanguage, type DictKey } from './plugin-i18n.js'
 import { CLOUD_IMAGE_PROVIDERS, STUDIO_ROUTE, type ImageProvider, type StudioGenerateResponse } from '../shared.js'
 import { conversationRegenerateRequest, gifOutputRequest } from './conversation-regenerate.js'
 import { GifCardOverlay, GifToolbarDownload, useGifCard } from './gif-card.js'
@@ -85,7 +85,7 @@ export function PromotedImageResultNode(props: ImageResultNodeProps) {
 
 function PromotedResultNotice({ locale }: { locale?: LocaleService | undefined }) {
   const lang = usePluginLanguage(locale)
-  return <div className="dsh-ig-loading">{DICT[lang].resultShown}</div>
+  return <div className="dsh-ig-loading">{pluginT(lang)('resultShown')}</div>
 }
 
 function ImageResultCard({
@@ -581,7 +581,7 @@ function SvgResultCard({ result, locale, openFile }: {
   openFile?: ((path: string) => void) | undefined
 }) {
   const lang = usePluginLanguage(locale)
-  const t = (keyName: DictKey): string => DICT[lang][keyName] || DICT.zh[keyName] || keyName
+  const t = (keyName: DictKey): string => pluginT(lang)(keyName)
   const markup = result.svg ?? ''
   const [previewOpen, setPreviewOpen] = useState(false)
   const [toast, setToast] = useState<string>()

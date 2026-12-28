@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -9,11 +10,22 @@ import { describe, expect, it, vi } from 'vitest'
 import { parseVideoStudioRequest, videoStudioHandler } from '../src/video-studio-route.js'
 import { storeVideo, videoHistory, type StoredVideo } from '../src/video-store.js'
 import { running } from '../src/client/video-studio-state.js'
+import { VIDEO_STUDIO_STYLE } from '../src/client/video-studio-style.js'
 import type { VideoStudioTask } from '../src/shared.js'
 
 describe('video studio', () => {
+  const source = readFileSync(new URL('../src/client/video-studio.tsx', import.meta.url), 'utf8')
   const requestId = randomUUID()
   const input = { channel: 'video', size: '9:16', seconds: '8', prompt: '  dancing kitten  ' }
+
+  it('keeps the collapsed history button on one line', () => {
+    expect(source).toMatch(/className="ig-vs-expand-history"[^\n]*aria-label=\{zh \? '展开最近生成'[^\n]*<PanelLeft size=\{14\} \/><span>\{zh \? '最近生成' : 'Recent'\}<\/span>/)
+    const rule = /\.ig-vs \.ig-vs-expand-history\{([^}]+)\}/.exec(VIDEO_STUDIO_STYLE)?.[1] ?? ''
+    expect(rule).toContain('width:auto')
+    expect(rule).toContain('white-space:nowrap')
+    expect(rule).not.toContain('width:28px')
+  })
+
   it('accepts only channel-scoped text-to-video parameters', () => {
     expect(parseVideoStudioRequest({ requestId, ...input })).toEqual({ requestId, input: { ...input, prompt: 'dancing kitten' } })
     for (const invalid of [

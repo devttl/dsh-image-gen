@@ -9,7 +9,7 @@ import { GifStage, gifKeyboardAction, speedSuffix, useGifPlayer, useGifSpeed, us
 import { copyImageBlob } from './gallery-view.js'
 
 export interface GifCardInput {
-  lang: 'zh' | 'en'
+  lang: 'zh' | 'en' | 'fr' | 'ru'
   /** The vault copy of the version on display, when the host normalized its attachment. */
   original: { key: string; mediaType: string } | undefined
   /** The attachment on display; a GIF attachment is itself the raw file. */

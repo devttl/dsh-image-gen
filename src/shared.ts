@@ -71,18 +71,43 @@ export const PREVIEW_ROUTE = pluginRoute('preview')
 export const VAULT_ROUTE = pluginRoute('vault')
 export const VIDEO_ROUTE = pluginRoute('video')
 export const VIDEO_STUDIO_ROUTE = pluginRoute('video-studio')
+export const VIDEO_CREDENTIAL_COPY_ROUTE = pluginRoute('video-credential-copy')
+/** Browser route used to mirror image gallery metadata in the DSH process. */
+export const GALLERY_ROUTE = pluginRoute('gallery')
 
 export const VIDEO_RATIOS = ['16:9', '9:16', '1:1'] as const
 
+export const VIDEO_PROVIDERS = ['openai-compat', 'seedream', 'dashscope', 'kling', 'google', 'comfyui'] as const
+export type VideoProvider = typeof VIDEO_PROVIDERS[number]
+
+export const VIDEO_PROVIDER_NAMES: Record<Exclude<VideoProvider, 'openai-compat'>, string> = {
+  seedream: 'Seedance', dashscope: 'Wan', kling: 'Kling', google: 'Gemini Omni', comfyui: 'ComfyUI',
+}
+
 export interface VideoStudioInput {
+  /** One image shared by all shots. The provider decides how to use it. */
+  reference?: ImageAttachmentRef
+  /** Exact first frame of a single clip, or of every shot that has no slot of its own. */
+  firstFrame?: ImageAttachmentRef
+  /** Exact last frame. Only a single clip can end on one. */
+  lastFrame?: ImageAttachmentRef
+  /** One first frame per shot, `null` where a shot uses the shared frame or none. */
+  shotFrames?: (ImageAttachmentRef | null)[]
+  shots?: string[]
+  shotSeconds?: number[]
   workspaceId?: string
-  channel: string
+  provider?: VideoProvider
+  channel?: string
   prompt: string
   size: string
-  seconds: string
+  seconds?: string
 }
 
 export interface VideoStudioTask extends VideoStudioInput {
+  planId?: string
+  shot_count?: number
+  finished_shots?: number
+  clips?: VideoAsset[]
   task_id: string
   createdAt: number
   model: string
@@ -92,13 +117,31 @@ export interface VideoStudioTask extends VideoStudioInput {
   downloadedBytes?: number
   asset?: VideoAsset
   error?: string
+  /** The provider accepted work that can be finished without a new paid request. */
+  resumable?: boolean
   warnings: string[]
 }
 
 export interface VideoStudioState {
-  channels: { id: string; label: string; model: string; configured: boolean }[]
+  defaultSource?: string
+  channels: { id: string; provider: VideoProvider; channel?: string; label: string; model: string; configured: boolean; capabilities?: { frames: 'none' | 'first' | 'first-last'; reference: boolean } }[]
   tasks: VideoStudioTask[]
-  history: VideoAsset[]
+  history: VideoHistoryAsset[]
+  /** All process-persisted video metadata used to restore the browser gallery. */
+  gallery?: VideoHistoryAsset[]
+}
+
+/** Persist the final cut's order independently of each shot's original generation task. */
+export interface VideoHistoryAsset extends VideoAsset {
+  reference?: ImageAttachmentRef
+  clipIds?: string[]
+  /** Films use a short title for display. Keep the full, editable prompt separately. */
+  storyboard?: { prompt: string; shots: string[]; shotSeconds: number[] }
+}
+
+/** Provider-specific errors can arrive as text even on a successful HTTP response. */
+export function videoQuotaExhausted(message: string): boolean {
+  return /(?:额度|配额|余额|积分)(?:已|已经)?(?:不足|用完|耗尽|用尽|超限)|(?:quota|balance|credits?)[_ -]*(?:has been |is )?(?:exceeded|exhausted|depleted|insufficient)|insufficient[_ -](?:quota|funds|balance|credits?)|exceeded (?:your |the )?(?:current )?quota|out of credits/i.test(message)
 }
 
 export interface VideoAsset {
@@ -106,6 +149,11 @@ export interface VideoAsset {
   shotIndex?: number
   shotCount?: number
   workspaceId?: string
+  /** Generation metadata used when a finished video is reopened in Studio. */
+  provider?: VideoProvider
+  channel?: string
+  size?: string
+  requestedSeconds?: string
   id: string
   model: string
   prompt: string
@@ -299,6 +347,7 @@ export interface OpenAICompatChannel {
   models?: string[]
   editModel?: string
   videoModel?: string
+  videoExtraBody?: Record<string, unknown>
   supportsGif?: boolean
   quality?: string
   qualityOptions?: string[]
@@ -460,6 +509,8 @@ export const OPENAI_COMPAT_API_KEY_ENV = 'DSH_IMAGE_GEN_OPENAI_COMPAT_KEY'
 export const SEEDREAM_API_KEY_ENV = 'ARK_API_KEY'
 /** DashScope credential reference. */
 export const DASHSCOPE_API_KEY_ENV = 'DASHSCOPE_API_KEY'
+/** Kling credential reference. */
+export const KLING_API_KEY_ENV = 'KLING_API_KEY'
 /** xAI credential reference; matches the official xAI SDK environment name. */
 export const XAI_API_KEY_ENV = 'XAI_API_KEY'
 /** Zhipu credential reference; matches the official Zhipu SDK environment name. */
@@ -514,8 +565,8 @@ export const PROVIDER_ENGLISH_NAMES: Record<ImageProvider, string> = {
 }
 
 /** Default channel names are generated in Chinese; show them in the UI language. Names the user typed pass through. */
-export function localizeChannelLabel(label: string, lang: 'zh' | 'en'): string {
-  const match = lang === 'en' ? /^OpenAI 兼容(?: (\d+))?$/.exec(label) : null
+export function localizeChannelLabel(label: string, lang: 'zh' | 'en' | 'fr' | 'ru'): string {
+  const match = lang !== 'zh' ? /^OpenAI 兼容(?: (\d+))?$/.exec(label) : null
   return match === null ? label : PROVIDER_ENGLISH_NAMES['openai-compat'] + (match[1] === undefined ? '' : ' ' + match[1])
 }
 
@@ -679,6 +730,7 @@ export const DEFAULT_GOOGLE_ENDPOINT = 'https://generativelanguage.googleapis.co
 export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1'
 export const DEFAULT_SEEDREAM_BASE_URL = 'https://ark.cn-beijing.volces.com/api/v3'
 export const DEFAULT_DASHSCOPE_ENDPOINT = 'https://dashscope.aliyuncs.com/api/v1'
+export const DEFAULT_KLING_BASE_URL = 'https://api-beijing.klingai.com'
 export const DEFAULT_XAI_BASE_URL = 'https://api.x.ai/v1'
 export const DEFAULT_ZHIPU_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4'
 export const DEFAULT_COMFYUI_BASE_URL = 'http://127.0.0.1:8188'

@@ -1,4 +1,4 @@
-/** Preserve modern form states while accepting legacy scopes without status/mode. */
+﻿/** Preserve modern form states while accepting legacy scopes without status/mode. */
 import { SETTINGS_HEALTH_ROUTE, type SettingsHealth } from '../shared.js'
 
 export interface SettingsScopeSnapshot<T> {
