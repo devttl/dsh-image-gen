@@ -7,6 +7,7 @@ export const pluginFr: Partial<Record<PluginDictKey, string>> = {
   settingsTabs: 'Type de génération',
   imageGenerationTab: "Génération d'images",
   videoGenerationTab: 'Génération vidéo',
+  generalSettingsTab: 'Paramètres généraux',
   imageChannelsSummaryTitle: "Canaux d'images",
   imageChannelsSummary: '{configured} canaux configurés. Dépliez un autre canal au besoin.',
   videoChannelsSummaryTitle: 'Canaux vidéo',

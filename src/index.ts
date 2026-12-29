@@ -34,7 +34,7 @@ import { type ResolvedReferenceImage, resolveReferenceImages } from './reference
 import { decomposeSeedreamLayers, type LayerResult } from './seedream-layers.js'
 import { editSeedreamImage } from './seedream.js'
 import { generateSubscriptionImage, registerSubscriptionRoutes, subscriptionToolParameters, SubscriptionManager } from './subscription.js'
-import { CANVAS_STATE_ROUTE, DEFAULT_CLOUD_TIMEOUT_MS, IMAGE_GENERATION_NAMESPACE, cloudTimeoutFor, IMAGE_PROVIDERS, IMPORT_ROUTE, INSPIRATION_ROUTE, PREVIEW_ROUTE, STORAGE_STATS_ROUTE, STUDIO_ROUTE, TEST_CONNECTION_ROUTE, THUMB_ROUTE, VAULT_DELETE_ROUTE, VAULT_REFS_ROUTE, VAULT_ROUTE, VIDEO_ROUTE, VIDEO_STUDIO_ROUTE, ZIP_CANCEL_ROUTE, ZIP_PROGRESS_ROUTE, ZIP_ROUTE, mergeComfyUIPrompt, resolveOpenAICompatChannel, type ImageProvider } from './shared.js'
+import { CANVAS_STATE_ROUTE, DEFAULT_CLOUD_TIMEOUT_MS, IMAGE_GENERATION_NAMESPACE, cloudTimeoutFor, IMAGE_PROVIDERS, IMPORT_ROUTE, INSPIRATION_ROUTE, PREVIEW_ROUTE, STORAGE_STATS_ROUTE, STUDIO_ROUTE, TEST_CONNECTION_ROUTE, THUMB_ROUTE, VAULT_DELETE_ROUTE, VAULT_REFS_ROUTE, VAULT_ROUTE, VIDEO_CREDENTIAL_COPY_ROUTE, VIDEO_ROUTE, VIDEO_STUDIO_ROUTE, ZIP_CANCEL_ROUTE, ZIP_PROGRESS_ROUTE, ZIP_ROUTE, mergeComfyUIPrompt, resolveOpenAICompatChannel, type ImageProvider } from './shared.js'
 import { createInspirationRoute } from './inspiration-route.js'
 import { BUNDLED_INSPIRATION_CATALOG, searchInspirationCases } from './inspiration.js'
 import { channelPollsTask, channelSelectsGif, chatToolSize, generateFromStudio, describeStudio } from './studio.js'
@@ -52,6 +52,8 @@ import { resolveWebAdmission, withWebAdmission, type WebAdmission } from './web-
 import { registerImageDeliverables, type ImageDeliverableNote } from './deliverables.js'
 import { registerVideoTools } from './video-tools.js'
 import { videoStudioHandler } from './video-studio-route.js'
+import { videoCredentialCopyHandler } from './video-credential-route.js'
+import { videoKey } from './video-sources.js'
 import { readVideoForZip, serveVideo } from './video-store.js'
 
 export { Config } from './config.js'
@@ -353,6 +355,9 @@ export function apply(ctx: Context, config: Config = {}): void {
       kind: 'exact', path: VIDEO_STUDIO_ROUTE, handler: videoStudio,
     }), 'dsh-image-gen: video studio route')
     webCtx.effect(() => register({
+      kind: 'exact', path: VIDEO_CREDENTIAL_COPY_ROUTE, handler: videoCredentialCopyHandler(webCtx),
+    }), 'dsh-image-gen: video credential copy route')
+    webCtx.effect(() => register({
       kind: 'exact', path: VIDEO_ROUTE,
       handler: (req, res) => serveVideo(webCtx, req, res),
     }), 'dsh-image-gen: video route')
@@ -463,6 +468,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       kind: 'exact', path: TEST_CONNECTION_ROUTE,
       handler: (req, res) => serveTestConnection(req, res, {
         resolveKey: (provider, channel) => resolveApiKey(ctx, provider, provider === 'openai-compat' ? resolveOpenAICompatChannel(current(), channel).keyRef : undefined),
+        resolveVideoKey: keyRef => videoKey(ctx, { keyRef }),
         config: () => current(),
         subscriptionManager,
       }),

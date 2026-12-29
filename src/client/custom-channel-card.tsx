@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Check, Sparkles } from 'lucide-react'
+import { pickLocaleText, type UiLanguage } from './locale-language.js'
 import { openAICompatKeyRef, type OpenAICompatChannel } from '../shared.js'
 import { writeSetting } from './settings-write.js'
 
@@ -68,4 +70,134 @@ export function CustomChannelProposalCard(props: { node: { data: ProposalState }
     <button type="button" onClick={() => void save()} disabled={saving || props.scope.getSnapshot().writable === false}>{saving ? 'Saving…' : 'Save channel'}</button>
     {status && <span role="status">{status}</span>}
   </div>
+}
+
+/**
+ * Group heading with a self-contained "Ask AI to adapt a new provider" trigger
+ * and inline step-by-step callout so clicking gives immediate local feedback.
+ */
+export function AskAiCompatGroupHeader({
+  title,
+  count,
+  mode,
+  lang,
+}: {
+  title: string
+  count: number
+  mode: 'image' | 'video'
+  lang: UiLanguage
+}) {
+  const zh = lang === 'zh'
+  const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
+  const [docInput, setDocInput] = useState('')
+
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 2500)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  const basePrompt = zh
+    ? (mode === 'video'
+      ? '请帮我用 propose_custom_channel 接入一个新的自定义视频生成渠道（video_model + video_protocol）。以下是厂商文档链接或 curl 示例：\n'
+      : '请帮我用 propose_custom_channel 接入一个新的自定义生图渠道。以下是厂商文档链接或 curl 示例：\n')
+    : (mode === 'video'
+      ? 'Please configure a custom video generation provider in dsh-image-gen using propose_custom_channel (video_model + video_protocol). Here is the provider docs URL or curl example:\n'
+      : 'Please configure a custom image generation provider in dsh-image-gen using propose_custom_channel. Here is the provider docs URL or curl example:\n')
+  const trimmedDoc = docInput.trim()
+  const fullPrompt = trimmedDoc.length > 0 ? `${basePrompt}${trimmedDoc}` : basePrompt
+
+  const copyPrompt = async (): Promise<void> => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
+      await navigator.clipboard.writeText(fullPrompt)
+      setCopied(true)
+      setCopyFailed(false)
+    } catch {
+      setCopied(false)
+      setCopyFailed(true)
+    }
+  }
+
+  return (
+    <>
+      <div className="dsh-ig-provider-group-head">
+        <span className="dsh-ig-section-title">{title}</span>
+        <span className="dsh-ig-count">{count}</span>
+        <button
+          type="button"
+          className={`dsh-ig-btn-secondary dsh-ig-ai-trigger${copied ? ' dsh-ig-ai-trigger-copied' : ''}`}
+          aria-expanded={open}
+          onClick={() => {
+            setOpen(true)
+            void copyPrompt()
+          }}
+        >
+          {copied ? (
+            <>
+              <Check size={13} aria-hidden="true" />
+              <span>{pickLocaleText(lang, { zh: '已复制，去对话粘贴', en: 'Copied! Paste in chat', fr: 'Copié ! Collez dans le chat', ru: 'Скопировано! Вставьте в чат' })}</span>
+            </>
+          ) : (
+            <>
+              <Sparkles size={13} aria-hidden="true" />
+              <span>{pickLocaleText(lang, { zh: '让 AI 自动适配新渠道', en: 'Ask AI to add provider', fr: "Demander à l'IA d'ajouter un canal", ru: 'Попросить ИИ добавить канал' })}</span>
+            </>
+          )}
+        </button>
+      </div>
+      {open ? (
+        <div className="dsh-ig-ai-guide" role="region" aria-label={zh ? 'AI 自动适配指引' : 'AI setup guide'}>
+          <div className="dsh-ig-ai-guide-head">
+            <strong>
+              {copied
+                ? (zh ? '✓ 引导词已复制到剪贴板' : '✓ Prompt copied to clipboard')
+                : copyFailed
+                  ? (zh ? '无法自动复制，请点击下方文本框手动复制' : 'Auto-copy unavailable — copy the prompt below manually')
+                  : (zh ? '按下面 2 步让 AI 帮你接新渠道' : 'Follow 2 quick steps to connect a provider')}
+            </strong>
+            <button type="button" className="dsh-ig-btn-secondary" onClick={() => setOpen(false)}>
+              {zh ? '收起' : 'Close'}
+            </button>
+          </div>
+          <ol className="dsh-ig-ai-guide-steps">
+            <li>
+              {zh
+                ? '可选：先在下面贴入厂商文档链接或 curl 示例，一键拼出完整指令。'
+                : 'Optional: paste the provider docs URL or curl example below to build the full prompt.'}
+            </li>
+            <li>
+              {zh
+                ? <>点击左侧 <strong>新会话</strong>（或打开任意对话），按 <code>Ctrl+V</code> 粘贴并发送；AI 会弹出接入卡片，在卡片里填 Key 保存即可。</>
+                : <>Click <strong>New session</strong> on the left (or open any chat), paste with <code>Ctrl+V</code>, and send. Enter your API key inside the setup card.</>}
+            </li>
+          </ol>
+          <input
+            className="dsh-ig-input"
+            value={docInput}
+            onChange={event => setDocInput(event.target.value)}
+            placeholder={zh ? '可选：粘贴文档链接（如 https://...）或 curl 示例' : 'Optional: paste docs URL (https://...) or curl example'}
+          />
+          <textarea
+            className="dsh-ig-input dsh-ig-ai-guide-preview"
+            aria-label={zh ? '生成的完整指令预览（只读）' : 'Generated prompt preview (read-only)'}
+            disabled={!copyFailed}
+            readOnly={copyFailed}
+            rows={3}
+            value={fullPrompt}
+            onClick={copyFailed ? event => (event.target as HTMLTextAreaElement).select() : undefined}
+          />
+          <div className="dsh-ig-row-buttons">
+            <button type="button" className="dsh-ig-save" onClick={() => { void copyPrompt() }}>
+              {copied
+                ? (zh ? '✓ 已复制' : '✓ Copied')
+                : (trimmedDoc.length > 0 ? (zh ? '复制完整指令' : 'Copy full prompt') : (zh ? '重新复制' : 'Copy again'))}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
 }

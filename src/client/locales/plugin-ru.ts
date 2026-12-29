@@ -211,6 +211,7 @@ export const pluginRu: Partial<Record<PluginDictKey, string>> = {
   settingsTabs: "Тип генерации",
   imageGenerationTab: "Генерация изображений",
   videoGenerationTab: "Генерация видео",
+  generalSettingsTab: "Общие настройки",
   imageChannelsSummaryTitle: "Каналы изображений",
   imageChannelsSummary: "Настроено каналов: {configured}. Раскройте другой канал при необходимости.",
   videoChannelsSummaryTitle: "Видеоканалы",
