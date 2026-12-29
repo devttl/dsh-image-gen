@@ -54,10 +54,13 @@ body[data-ds-dark-theme] .dsh-ig-workbench{--ig-danger:#f08c8c;--ig-warn:#e5b76a
 .dsh-ig-mini-btn{height:22px;padding:0 7px;display:inline-flex;align-items:center;gap:3px;border:1px solid var(--ig-line);border-radius:5px;background:var(--ig-bg);font-size:10.5px;font-weight:500;color:var(--ig-fg);cursor:pointer;transition:all .15s}.dsh-ig-mini-btn:hover{border-color:var(--ig-blue-line);color:var(--ig-blue);background:rgba(47,100,245,.06)}
 .dsh-ig-canvas-column{min-width:0;min-height:0;height:100%;overflow:hidden;display:flex;flex-direction:column;background:var(--dsw-alias-bg-layer-2,var(--ig-bg))}
 .dsh-ig-canvas-toolbar{height:var(--ig-header-h);flex:0 0 var(--ig-header-h);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--ig-line)}
+.dsh-ig-canvas-toolbar.is-canvas-only{grid-template-columns:minmax(0,1fr) auto}
 .dsh-ig-canvas-toolbar-left,.dsh-ig-canvas-toolbar-right{display:flex;align-items:center;gap:6px;min-width:0}
 .dsh-ig-canvas-toolbar-left{grid-column:1;grid-row:1;justify-self:start}
 .dsh-ig-canvas-action-host{display:flex;align-items:center;flex:0 1 auto;min-width:0;max-width:min(560px,calc(100vw - 120px));overflow:visible}
 .dsh-ig-canvas-toolbar-right{grid-column:3;grid-row:1;justify-self:end;justify-content:flex-end}
+.dsh-ig-canvas-toolbar.is-canvas-only .dsh-ig-canvas-toolbar-right{grid-column:2}
+.dsh-ig-canvas-toolbar.is-canvas-only .dsh-ig-canvas-action-host{flex:1 1 auto;max-width:100%}
 .dsh-ig-canvas-toolbar-center{grid-column:2;grid-row:1;display:flex;align-items:center;justify-self:center;gap:6px;min-width:0}
 .dsh-ig-toolbar-divider{width:1px;height:16px;background:var(--ig-line);flex-shrink:0;margin:0 2px}
 .dsh-ig-canvas-toolbar button{height:30px;min-width:30px;padding:0 9px;display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--ig-line);border-radius:7px;background:var(--ig-bg);color:var(--ig-fg);font-size:11.5px;font-weight:500;cursor:pointer;transition:border-color .15s,background .15s,color .15s}

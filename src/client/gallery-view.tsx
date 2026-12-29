@@ -121,10 +121,12 @@ export interface GalleryViewTabProps {
   useTabInfo?: (() => { tab?: { visible?: boolean } }) | undefined
   /** Stage a character recipe in the current Conversation composer. */
   onUseCharacterRecipeToSession?: ((sessionId: string, files: File[], prompt: string, inputActions?: GalleryViewTabProps['inputActions'], openView?: GalleryViewTabProps['openView']) => Promise<void>) | undefined
+  /** Hide the in-page tab bar when the host already renders conversation tabs. */
+  showTabBar?: boolean
 }
 
 export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
-  const { locale, sessionId, inputActions, openView, useSessions, useWorkspaces, credentialEvents, inSidebar, defaultTab, initialCanvasSurface, useTabInfo, onUseCharacterRecipeToSession } = props
+  const { locale, sessionId, inputActions, openView, useSessions, useWorkspaces, credentialEvents, inSidebar, defaultTab, initialCanvasSurface, useTabInfo, onUseCharacterRecipeToSession, showTabBar = true } = props
   const [activeTab, setActiveTab] = useState<TabKey>(defaultTab ?? 'gallery')
   const [mediaFilters, setMediaFilters] = useState<Partial<Record<TabKey, MediaFilter>>>({})
   const mediaFilter = mediaFilters[activeTab] ?? 'all'
@@ -1318,7 +1320,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   return (
     <div className={`dsh-ig-gallery-page${inSidebar ? ' dsh-ig-page-in-sidebar' : ''}`} data-conversation-composer-overlay="">
       {/* 1. Top Navigation Tabs */}
-      <header className="dsh-ig-studio-tabs-bar">
+      {showTabBar && <header className="dsh-ig-studio-tabs-bar">
         <button
           type="button"
           className={`dsh-ig-studio-tab-btn ${activeTab === 'gallery' ? 'is-active' : ''}`}
@@ -1365,7 +1367,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
           <Heart size={15} />
           <span>{t('tabFavorites')}</span>
         </button>
-      </header>
+      </header>}
 
       {/* 2. Secondary Filter & Search Toolbar (Displayed on Gallery & Favorites) */}
       {gridVisible && <>

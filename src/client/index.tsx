@@ -10,6 +10,7 @@ import { useEffect, useId, useState, useRef, type ChangeEvent, type FormEvent, t
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { fetchSettingsHealth, settingsState, type SettingsScopeSnapshot, type SettingsState } from './settings-state.js'
+import { entryVisibility, type EntryVisibilityKey, type EntryVisibilitySettings, type EntryVisibilitySnapshot } from './entry-visibility.js'
 import type { SettingsHealth } from '../shared.js'
 export type { SettingsScopeSnapshot } from './settings-state.js'
 export interface SettingsScope<T> {
@@ -291,6 +292,27 @@ function degradedScope<T>(): SettingsScope<T> {
   }
 }
 
+function registerVisibleSlot(
+  owner: Context,
+  slot: string,
+  options: Record<string, unknown>,
+  component: unknown,
+  enabled: (value: EntryVisibilitySnapshot) => boolean,
+  scope: EntryVisibilitySettings,
+  name: string,
+): () => void {
+  const register = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
+  let unregister: (() => void) | undefined
+  const sync = (): void => {
+    const visible = enabled(scope.getSnapshot())
+    if (visible && !unregister) unregister = register({ name: slot, ...options }, component)
+    else if (!visible && unregister) { unregister(); unregister = undefined }
+  }
+  const stop = scope.subscribe(sync)
+  sync()
+  return () => { stop(); unregister?.(); unregister = undefined }
+}
+
 /** Mount the settings card, generated-image card, and native conversation gallery view. */
 export function apply(ctx: Context): void {
   // Probe instead of inject (see `inject`): 0.1.7+ resolves `configForms`,
@@ -558,23 +580,37 @@ export function apply(ctx: Context): void {
     }, VideoToolRow))
   }
 
-  // 3. Native conversation view tab (DSH official slot: 'conversation.view')
-  ;(ctx.slots.inject as SlotInject)('conversation.view', () => register({
-    name: 'conversation.view',
-    id: 'gallery',
-    order: 20,
-    label: () => {
-      const active = locale?.getSnapshot?.()?.active
-      return active?.startsWith('en') ? 'Visual Studio' : '视觉创作'
-    },
-    inject: () => ({ locale, credentialEvents, selection, onUseCharacterRecipeToSession: useCharacterRecipeInSession }),
-  }, GalleryViewTab))
+  // 3. Native conversation view tabs (DSH official slot: 'conversation.view').
+  // Each image surface is a first-class chat tab; the view's own tab bar is
+  // hidden here because the host renders these entries at the top.
+  const conversationViews: Array<{ id: string; zh: string; en: string; defaultTab: NonNullable<GalleryViewTabProps['defaultTab']>; order: number; visibility: EntryVisibilityKey }> = [
+    { id: 'gallery', zh: '素材库', en: 'Library', defaultTab: 'gallery', order: 20, visibility: 'showConversationGallery' },
+    { id: 'studio', zh: '工作台', en: 'Studio', defaultTab: 'studio', order: 21, visibility: 'showConversationStudio' },
+    { id: 'canvas', zh: '无限画布', en: 'Infinite canvas', defaultTab: 'canvas', order: 22, visibility: 'showConversationCanvas' },
+    { id: 'video-studio', zh: '视频工作台', en: 'Video Studio', defaultTab: 'video-studio', order: 23, visibility: 'showConversationVideoStudio' },
+    { id: 'inspiration', zh: '灵感', en: 'Inspiration', defaultTab: 'inspiration', order: 24, visibility: 'showConversationInspiration' },
+    { id: 'favorites', zh: '收藏', en: 'Favorites', defaultTab: 'favorites', order: 25, visibility: 'showConversationFavorites' },
+  ]
+  for (const view of conversationViews) {
+    ;(ctx.slots.inject as SlotInject)('conversation.view', () => registerVisibleSlot(ctx, 'conversation.view', {
+      id: view.id,
+      order: view.order,
+      label: () => locale?.getSnapshot?.()?.active?.startsWith('en') ? view.en : view.zh,
+      inject: (): GalleryViewTabProps => ({
+        locale,
+        credentialEvents,
+        selection,
+        onUseCharacterRecipeToSession: useCharacterRecipeInSession,
+        defaultTab: view.defaultTab,
+        showTabBar: false,
+      }),
+    }, GalleryViewTab, value => value[view.visibility], entryVisibility, `dsh-image-gen: conversation view ${view.id}`))
+  }
 
   // 4. Global left-sidebar panel (DSH `main` + `sidebar.panellist`). Both
   // injections are deferred seats: hosts without the global sidebar never call
-  // the factories, so older hosts keep only the conversation-view entry above.
-  ;(ctx.slots.inject as SlotInject)('main', () => register({
-    name: 'main',
+  // the factories, so older hosts keep only the conversation-view entries above.
+  ;(ctx.slots.inject as SlotInject)('main', () => registerVisibleSlot(ctx, 'main', {
     key: 'image-gen',
     inject: (): GalleryViewTabProps => ({
       locale,
@@ -583,16 +619,15 @@ export function apply(ctx: Context): void {
       inSidebar: false,
       defaultTab: 'gallery',
     }),
-  }, GalleryViewTab))
-  ;(ctx.slots.inject as SlotInject)('sidebar.panellist', () => register({
-    name: 'sidebar.panellist',
+  }, GalleryViewTab, value => value.showGallerySidebar, entryVisibility, 'dsh-image-gen: gallery sidebar panel'))
+  ;(ctx.slots.inject as SlotInject)('sidebar.panellist', () => registerVisibleSlot(ctx, 'sidebar.panellist', {
     id: 'image-gen',
     order: 15,
     label: () => {
       const active = locale?.getSnapshot?.()?.active
       return active?.startsWith('en') ? 'Visual Studio' : '视觉创作'
     },
-  }, ImageGenSidebarIcon))
+  }, ImageGenSidebarIcon, value => value.showGallerySidebar, entryVisibility, 'dsh-image-gen: gallery sidebar icon'))
 
   // 5. Right-sidebar studio tab (DSH 0.1.5 official `sidebar.right.pane.tab`
   // seat): the native conversation keeps the main column while the workbench -
@@ -608,32 +643,48 @@ export function apply(ctx: Context): void {
       const sidebarTabs = owner.get('sidebarRightTabs') as SidebarRightTabsFace
       const sidebarTitle = (): string => {
         const active = locale?.getSnapshot?.()?.active
-        return active?.startsWith('en') ? 'Image Studio' : '图像工作台'
+        return active?.startsWith('en') ? 'Infinite Canvas' : '无限画布'
       }
       // Stage one - the page type. The guide entry is the only one registered
       // (the shipped guide declares none), so `defaultSeed` lands every new
       // sidebar straight onto the studio tab.
-      owner.effect(() => sidebarTabs.register({
-        id: SIDEBAR_STUDIO_TAB_ID,
-        kind: SIDEBAR_STUDIO_TAB_KIND,
-        priority: 'extension',
-        title: () => sidebarTitle(),
-        guide: [{ order: 100, title: () => sidebarTitle() }],
-      }), 'dsh-image-gen: sidebar studio tab type')
-      // Stage two - the body, keyed by the definition id.
       const ownerRegister = owner.slots.register.bind(owner.slots) as unknown as (options: object, component: unknown) => () => void
-      ;(owner.slots.inject as (key: string, factory: () => () => void) => void)('sidebar.right.pane.tab', () => ownerRegister({
-        name: 'sidebar.right.pane.tab',
-        key: SIDEBAR_STUDIO_TAB_ID,
-        inject: (): GalleryViewTabProps => ({
-          locale,
-          selection, credentialEvents,
-          onUseCharacterRecipeToSession: useCharacterRecipeInSession,
-          inSidebar: true,
-          defaultTab: 'studio',
-          initialCanvasSurface: 'infinite',
-        }),
-      }, GalleryViewTab))
+      let unregisterTab: (() => void) | undefined
+      let unregisterBody: (() => void) | undefined
+      const sync = (): void => {
+        const visible = entryVisibility.getSnapshot().showRightSidebarStudio
+        if (visible && !unregisterTab) {
+          unregisterTab = sidebarTabs.register({
+            id: SIDEBAR_STUDIO_TAB_ID,
+            kind: SIDEBAR_STUDIO_TAB_KIND,
+            priority: 'extension',
+            title: () => sidebarTitle(),
+            guide: [{ order: 100, title: () => sidebarTitle() }],
+          })
+          unregisterBody = ownerRegister({
+            name: 'sidebar.right.pane.tab',
+            key: SIDEBAR_STUDIO_TAB_ID,
+            inject: (): GalleryViewTabProps => ({
+              locale,
+              selection, credentialEvents,
+              onUseCharacterRecipeToSession: useCharacterRecipeInSession,
+              inSidebar: true,
+              defaultTab: 'canvas',
+              showTabBar: false,
+            }),
+          }, GalleryViewTab)
+        } else if (!visible) {
+          unregisterBody?.(); unregisterBody = undefined
+          unregisterTab?.(); unregisterTab = undefined
+        }
+      }
+      const unsubscribe = entryVisibility.subscribe(sync)
+      sync()
+      owner.effect(() => () => {
+        unsubscribe()
+        unregisterBody?.(); unregisterTab?.()
+        unregisterBody = undefined; unregisterTab = undefined
+      }, 'dsh-image-gen: sidebar studio visibility')
     },
   )
 }
@@ -1094,6 +1145,15 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   const [saveVideoToWorkspace, setSaveVideoToWorkspace] = useState(() => props.scope.getSnapshot().value?.saveVideoToWorkspace ?? true)
   const [workspaceFolder, setWorkspaceFolder] = useState(() => props.scope.getSnapshot().value?.workspaceFolder ?? 'dsh-image-gen')
   const [showPill, setShowPill] = useState(() => props.scope.getSnapshot().value?.showProviderPill === true)
+  const [visibilitySnapshot, setVisibilitySnapshot] = useState(() => entryVisibility.getSnapshot())
+  const showConversationGallery = visibilitySnapshot.showConversationGallery
+  const showConversationStudio = visibilitySnapshot.showConversationStudio
+  const showConversationCanvas = visibilitySnapshot.showConversationCanvas
+  const showConversationVideoStudio = visibilitySnapshot.showConversationVideoStudio
+  const showConversationInspiration = visibilitySnapshot.showConversationInspiration
+  const showConversationFavorites = visibilitySnapshot.showConversationFavorites
+  const showGallerySidebar = visibilitySnapshot.showGallerySidebar
+  const showRightSidebarStudio = visibilitySnapshot.showRightSidebarStudio
   const initialTldrawLicenseKey = props.scope.getSnapshot().value?.tldrawLicenseKey ?? ''
   const [tldrawLicenseKey, setTldrawLicenseKey] = useState(initialTldrawLicenseKey)
   /** Last value the host accepted (or reported); used to tell drafts from persisted values. */
@@ -1144,6 +1204,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     sync()
     return unsubscribe
   }, [props.scope])
+  useEffect(() => entryVisibility.subscribe(() => setVisibilitySnapshot(entryVisibility.getSnapshot())), [])
   useEffect(() => {
     if (!open || snapshot.mode === 'memory') return undefined
     const controller = new AbortController()
@@ -2279,6 +2340,14 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
       setWorkspaceMessage(cause instanceof Error ? cause.message : String(cause))
       setWorkspaceMessageIsError(true)
     })
+  }
+
+  const toggleEntryVisibility = (key: EntryVisibilityKey, next: boolean): void => {
+    setUiMessage(''); setUiMessageIsError(false)
+    if (!entryVisibility.set(key, next)) {
+      setUiMessage(t('settingsWriteRejected'))
+      setUiMessageIsError(true)
+    }
   }
 
   /** The pill toggle saves immediately, like the default-provider radio. */
@@ -3417,6 +3486,62 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
             {renderWorkspaceSection()}
             <div className="dsh-ig-section">
               <span className="dsh-ig-section-title">{t('uiSection')}</span>
+              <div className="dsh-ig-field">
+                <label className="dsh-ig-check-row">
+                  <input type="checkbox" checked={showConversationGallery} onChange={event => { toggleEntryVisibility('showConversationGallery', event.target.checked) }} />
+                  <span className="dsh-ig-label">{t('showConversationGallery')}</span>
+                </label>
+                <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
+              </div>
+              <div className="dsh-ig-field">
+                <label className="dsh-ig-check-row">
+                  <input type="checkbox" checked={showConversationStudio} onChange={event => { toggleEntryVisibility('showConversationStudio', event.target.checked) }} />
+                  <span className="dsh-ig-label">{t('showConversationStudio')}</span>
+                </label>
+                <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
+              </div>
+              <div className="dsh-ig-field">
+                <label className="dsh-ig-check-row">
+                  <input type="checkbox" checked={showConversationCanvas} onChange={event => { toggleEntryVisibility('showConversationCanvas', event.target.checked) }} />
+                  <span className="dsh-ig-label">{t('showConversationCanvas')}</span>
+                </label>
+                <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
+              </div>
+              <div className="dsh-ig-field">
+                <label className="dsh-ig-check-row">
+                  <input type="checkbox" checked={showConversationVideoStudio} onChange={event => { toggleEntryVisibility('showConversationVideoStudio', event.target.checked) }} />
+                  <span className="dsh-ig-label">{t('showConversationVideoStudio')}</span>
+                </label>
+                <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
+              </div>
+              <div className="dsh-ig-field">
+                <label className="dsh-ig-check-row">
+                  <input type="checkbox" checked={showConversationInspiration} onChange={event => { toggleEntryVisibility('showConversationInspiration', event.target.checked) }} />
+                  <span className="dsh-ig-label">{t('showConversationInspiration')}</span>
+                </label>
+                <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
+              </div>
+              <div className="dsh-ig-field">
+                <label className="dsh-ig-check-row">
+                  <input type="checkbox" checked={showConversationFavorites} onChange={event => { toggleEntryVisibility('showConversationFavorites', event.target.checked) }} />
+                  <span className="dsh-ig-label">{t('showConversationFavorites')}</span>
+                </label>
+                <span className="dsh-ig-hint">{t('conversationVisibilityHint')}</span>
+              </div>
+              <div className="dsh-ig-field">
+                <label className="dsh-ig-check-row">
+                  <input type="checkbox" checked={showGallerySidebar} onChange={event => { toggleEntryVisibility('showGallerySidebar', event.target.checked) }} />
+                  <span className="dsh-ig-label">{t('showGallerySidebar')}</span>
+                </label>
+                <span className="dsh-ig-hint">{t('showGallerySidebarHint')}</span>
+              </div>
+              <div className="dsh-ig-field">
+                <label className="dsh-ig-check-row">
+                  <input type="checkbox" checked={showRightSidebarStudio} onChange={event => { toggleEntryVisibility('showRightSidebarStudio', event.target.checked) }} />
+                  <span className="dsh-ig-label">{t('showRightSidebarStudio')}</span>
+                </label>
+                <span className="dsh-ig-hint">{t('showRightSidebarStudioHint')}</span>
+              </div>
               <div className="dsh-ig-field">
                 <label className="dsh-ig-check-row">
                   <input

@@ -290,7 +290,7 @@ export function VideoResultNode({ node, locale, sessionId, input }: {
       </div>}
       {multiple && (!film || showClips) && <VideoClipStrip assets={assets} index={index} select={select} zh={zh} />}
     </VideoCard>
-    {failed && <div role="alert">{zh ? '未能写入素材库' : 'Could not save to Gallery'}</div>}
+    {failed && <div role="alert">{zh ? '未能写入素材库' : 'Could not save to Library'}</div>}
   </>
 }
 

@@ -31,6 +31,27 @@ describe('entry visibility preferences', () => {
     expect(store.getSnapshot()).toEqual(DEFAULT_ENTRY_VISIBILITY)
   })
 
+  it('enables the requested default entries once while preserving other legacy preferences', () => {
+    const legacy = JSON.stringify({
+      showConversationCanvas: false,
+      showGallerySidebar: false,
+      showRightSidebarStudio: false,
+      showConversationInspiration: false,
+    })
+    const storage = {
+      getItem: vi.fn((key: string) => key === 'dsh-image-gen:entry-visibility:v1' ? legacy : null),
+      setItem: vi.fn(),
+    }
+    const store = createEntryVisibilityStore(storage)
+    expect(store.getSnapshot()).toMatchObject({
+      showConversationCanvas: true,
+      showGallerySidebar: true,
+      showRightSidebarStudio: true,
+      showConversationInspiration: false,
+    })
+    expect(storage.setItem).toHaveBeenCalledWith(ENTRY_VISIBILITY_STORAGE_KEY, expect.any(String))
+  })
+
   it('keeps defaults and reports failure when storage rejects writes', () => {
     const storage = memoryStorage()
     storage.setItem.mockImplementation(() => { throw new Error('quota') })

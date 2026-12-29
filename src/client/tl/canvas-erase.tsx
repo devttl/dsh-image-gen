@@ -271,7 +271,7 @@ const COPY: Record<'zh' | 'en', EraseCopy> = {
     originalUnavailable: '无法读取原图，请重新加载图片后重试。',
     imageChanged: '图片已在其他地方修改，请检查后重试。',
     imageLocked: '图片已锁定，解除锁定后重试。',
-    gallerySaveFailed: '图片已更新，但保存到画廊失败。',
+    gallerySaveFailed: '图片已更新，但保存到素材库失败。',
     retrySave: '重试保存',
     exportFailed: '无法读取涂抹区域，请重试。',
     seconds: (seconds: number) => `${seconds} 秒`,

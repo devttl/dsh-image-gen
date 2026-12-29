@@ -19,13 +19,13 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function optionalText(value: unknown, max: number): string | undefined {
   if (value === undefined) return undefined
-  if (typeof value !== 'string' || value.length > max) throw new Error('图库记录字段无效')
+  if (typeof value !== 'string' || value.length > max) throw new Error('素材库记录字段无效')
   return value
 }
 
 function optionalNumber(value: unknown): number | undefined {
   if (value === undefined) return undefined
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('图库记录字段无效')
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('素材库记录字段无效')
   return value
 }
 
@@ -34,20 +34,20 @@ function optionalOriginal(value: unknown): GalleryItem['original'] | undefined {
   const input = record(value)
   if (input === undefined || typeof input.key !== 'string' || !VAULT_KEY_PATTERN.test(input.key)
     || typeof input.bytes !== 'number' || !Number.isSafeInteger(input.bytes) || input.bytes < 0
-    || !IMAGE_MEDIA_TYPES.includes(input.mediaType as ImageMediaType)) throw new Error('图库原图记录无效')
+    || !IMAGE_MEDIA_TYPES.includes(input.mediaType as ImageMediaType)) throw new Error('素材库原图记录无效')
   return { key: input.key, bytes: input.bytes, mediaType: input.mediaType as ImageMediaType }
 }
 
 export function parseGalleryRecord(value: unknown): GalleryItem {
   const input = record(value)
-  if (input === undefined || typeof input.id !== 'string' || input.id.length === 0 || input.id.length > 512) throw new Error('图库记录无效')
+  if (input === undefined || typeof input.id !== 'string' || input.id.length === 0 || input.id.length > 512) throw new Error('素材库记录无效')
   const attachment = parseImageAttachmentRef(input.attachment)
-  if (attachment === undefined) throw new Error('图库附件无效')
+  if (attachment === undefined) throw new Error('素材库附件无效')
   if (typeof input.prompt !== 'string' || input.prompt.length > 8_000
     || typeof input.provider !== 'string'
     || (input.provider !== 'import' && !(IMAGE_PROVIDERS as readonly string[]).includes(input.provider))
     || typeof input.model !== 'string' || input.model.length > 200
-    || typeof input.createdAt !== 'number' || !Number.isFinite(input.createdAt)) throw new Error('图库记录无效')
+    || typeof input.createdAt !== 'number' || !Number.isFinite(input.createdAt)) throw new Error('素材库记录无效')
   const channel = optionalText(input.channel, 200)
   const aspectRatio = optionalText(input.aspectRatio, 32)
   const imageSize = optionalText(input.imageSize, 32)
@@ -59,19 +59,19 @@ export function parseGalleryRecord(value: unknown): GalleryItem {
   const workspaceId = optionalText(input.workspaceId, 512)
   const sessionId = optionalText(input.sessionId, 512)
   const watermark = input.watermark === undefined ? undefined : WATERMARKS.find(value => value === input.watermark)
-  if (input.watermark !== undefined && watermark === undefined) throw new Error('图库记录字段无效')
+  if (input.watermark !== undefined && watermark === undefined) throw new Error('素材库记录字段无效')
   const seed = optionalNumber(input.seed)
   const original = optionalOriginal(input.original)
   const sourceAttachmentIds = input.sourceAttachmentIds === undefined
     ? undefined
     : Array.isArray(input.sourceAttachmentIds) && input.sourceAttachmentIds.every(id => typeof id === 'string' && id.length <= 512)
       ? input.sourceAttachmentIds
-      : (() => { throw new Error('图库记录字段无效') })()
+      : (() => { throw new Error('素材库记录字段无效') })()
   const tags = input.tags === undefined
     ? undefined
     : Array.isArray(input.tags) && input.tags.every(tag => typeof tag === 'string' && tag.length <= 200)
       ? input.tags
-      : (() => { throw new Error('图库记录字段无效') })()
+      : (() => { throw new Error('素材库记录字段无效') })()
   return {
     id: input.id,
     attachment,
@@ -105,12 +105,12 @@ function parseRequest(value: unknown): { records: GalleryItem[]; deletedIds: str
     ? []
     : Array.isArray(input.records) && input.records.length <= MAX_RECORDS
       ? input.records.map(parseGalleryRecord)
-      : (() => { throw new Error('图库记录数量无效') })()
+      : (() => { throw new Error('素材库记录数量无效') })()
   const deletedIds = input.deletedIds === undefined
     ? []
     : Array.isArray(input.deletedIds) && input.deletedIds.length <= MAX_RECORDS && input.deletedIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 512)
       ? input.deletedIds
-      : (() => { throw new Error('图库删除记录无效') })()
+      : (() => { throw new Error('素材库删除记录无效') })()
   return { records, deletedIds }
 }
 
