@@ -3,9 +3,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ImageMediaType } from '@deepseek-ai/dsh-attachment'
 import { parseImageAttachmentRef } from './reference-image.js'
 import { UPSTREAM_TIMEOUT_HINT } from './generation-timeout.js'
+import { COMFYUI_MAX_SEED } from './comfyui-workflow.js'
 import {
-  STUDIO_PROVIDERS,
+  STUDIO_MAX_REFERENCES,
   cloudTimeoutFor,
+  isStudioProvider,
   STUDIO_WATERMARK_VALUES,
   SUBSCRIPTION_TIMEOUT_MS,
   isSubscriptionProvider,
@@ -26,6 +28,10 @@ export interface StudioRouteDeps {
   channelSelectsGif?(input: StudioGenerateRequest): boolean
   /** A channel that polls an async task (ModelScope, #140) and needs the long timeout. */
   channelPollsTask?(input: StudioGenerateRequest): boolean
+  /** Probe the reachability of an optional provider (ComfyUI) on demand. */
+  comfyUIOnline?(): Promise<boolean>
+  /** A provider with its own generation budget (ComfyUI's configured timeout); undefined keeps the cloud rules. */
+  providerTimeoutMs?(input: StudioGenerateRequest): number | undefined
   /** Heartbeat cadence for the streaming generation response; tests shrink it. */
   heartbeatMs?: number
 }
@@ -35,6 +41,9 @@ export async function serveStudio(req: IncomingMessage, res: ServerResponse, dep
   if (!sameOrigin(req)) return jsonError(res, 403, 'origin-rejected')
   if (req.method === 'GET') {
     try {
+      if (deps.comfyUIOnline && new URL(req.url ?? '/', 'http://localhost').searchParams.get('probe') === 'comfyui') {
+        return json(res, 200, { configured: await deps.comfyUIOnline() })
+      }
       return json(res, 200, await deps.describe())
     } catch (error) {
       return jsonError(res, 500, errorMessage(error, 'studio-unavailable'))
@@ -78,7 +87,7 @@ export async function serveStudio(req: IncomingMessage, res: ServerResponse, dep
     const subscriptionChannel = isSubscriptionProvider(input.provider)
     const gif = input.output?.format === 'gif' || deps.channelSelectsGif?.(input) === true
     const slow = gif || deps.channelPollsTask?.(input) === true
-    const timeoutMs = subscriptionChannel ? SUBSCRIPTION_TIMEOUT_MS : cloudTimeoutFor(deps.timeoutMs, slow)
+    const timeoutMs = deps.providerTimeoutMs?.(input) ?? (subscriptionChannel ? SUBSCRIPTION_TIMEOUT_MS : cloudTimeoutFor(deps.timeoutMs, slow))
     const timeout = setTimeout(() => { watchdog.abort() }, timeoutMs)
     timeout.unref?.()
     // Respond with headers immediately and heartbeat newlines while the
@@ -147,7 +156,7 @@ export function parseStudioGenerateRequest(value: unknown): StudioGenerateReques
       : []
   const references = rawReferences.map(parseReference)
   if (input.mode === 'edit' && references.length === 0) throw new Error('图生图需要至少一张参考图')
-  if (references.length > 5) throw new Error('最多支持上传 5 张参考图')
+  if (references.length > STUDIO_MAX_REFERENCES) throw new Error(`最多支持上传 ${STUDIO_MAX_REFERENCES} 张参考图`)
   // A GIF edit's reference is the frame sheet; several references plus GIF output have no defined meaning.
   if (input.mode === 'edit' && output !== undefined && references.length > 1) throw new Error('动图修改只接受一张参考拼图')
   const workspaceRoot = typeof input.workspaceRoot === 'string' && input.workspaceRoot.trim().length > 0
@@ -159,6 +168,14 @@ export function parseStudioGenerateRequest(value: unknown): StudioGenerateReques
       throw new Error('生成数量仅支持 1 到 4 张')
     }
     count = input.count
+  }
+  let seed: number | undefined
+  if (input.seed !== undefined) {
+    if (input.provider !== 'comfyui') throw new Error('仅 ComfyUI 支持固定种子')
+    if (typeof input.seed !== 'number' || !Number.isInteger(input.seed) || input.seed < 0 || input.seed > COMFYUI_MAX_SEED) {
+      throw new Error('种子须为 0 到 4294967295 之间的整数')
+    }
+    seed = input.seed
   }
   return {
     mode: input.mode,
@@ -175,6 +192,7 @@ export function parseStudioGenerateRequest(value: unknown): StudioGenerateReques
     ...(count !== undefined ? { count } : {}),
     ...(references.length > 0 ? { references, reference: references[0] } : {}),
     ...(workspaceRoot !== undefined ? { workspaceRoot } : {}),
+    ...(seed === undefined ? {} : { seed }),
   }
 }
 
@@ -222,7 +240,7 @@ function requiredText(value: unknown, message: string, maxLength?: number): stri
 }
 
 function studioProvider(value: unknown): value is StudioProvider {
-  return typeof value === 'string' && (STUDIO_PROVIDERS as readonly string[]).includes(value)
+  return typeof value === 'string' && isStudioProvider(value)
 }
 
 function imageMediaType(value: unknown): value is ImageMediaType {

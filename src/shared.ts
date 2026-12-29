@@ -74,6 +74,7 @@ export const VIDEO_STUDIO_ROUTE = pluginRoute('video-studio')
 export const VIDEO_CREDENTIAL_COPY_ROUTE = pluginRoute('video-credential-copy')
 /** Browser route used to mirror image gallery metadata in the DSH process. */
 export const GALLERY_ROUTE = pluginRoute('gallery')
+export const CUSTOM_CHANNEL_LIVE_TEST_ROUTE = '/api/image-gen/custom-channel/live-test'
 
 export const VIDEO_RATIOS = ['16:9', '9:16', '1:1'] as const
 
@@ -330,7 +331,8 @@ export type OfficialImageProvider = Exclude<CloudImageProvider, 'openai-compat'>
 export function isOfficialImageProvider(provider: string): provider is OfficialImageProvider {
   return (CLOUD_IMAGE_PROVIDERS as readonly string[]).includes(provider) && provider !== 'openai-compat'
 }
-import type { CustomImageProtocol } from './custom-image-protocol.js'
+import { validateCustomImageProtocol, type CustomImageProtocol } from './custom-image-protocol.js'
+export { validateCustomImageProtocol, type CustomImageProtocol } from './custom-image-protocol.js'
 
 /** Normalize the relay model list while keeping the legacy default model selectable. */
 export function resolveOpenAICompatModels(config: {
@@ -499,15 +501,16 @@ export function resolveOpenAICompatChannel(source: OpenAICompatChannelSource, ch
  * logged-in subscription channels. ComfyUI stays out; it has its own workflow
  * pipeline and no shared request shape.
  */
-export const STUDIO_PROVIDERS = [...CLOUD_IMAGE_PROVIDERS, ...SUBSCRIPTION_PROVIDERS] as const
-export type StudioProvider = CloudImageProvider | SubscriptionProvider
+export const STUDIO_PROVIDERS = [...CLOUD_IMAGE_PROVIDERS, ...SUBSCRIPTION_PROVIDERS, 'comfyui'] as const
+export type StudioProvider = CloudImageProvider | SubscriptionProvider | 'comfyui'
+export const STUDIO_MAX_REFERENCES = 5
 
 export function studioTargetKey(provider: StudioProvider, channel?: string): string {
   return channel === undefined ? provider : `${provider}:${channel}`
 }
 
 /** True when the provider is selectable in the browser workbench. */
-export function isStudioProvider(provider: ImageProvider): provider is StudioProvider {
+export function isStudioProvider(provider: string): provider is StudioProvider {
   return (STUDIO_PROVIDERS as readonly string[]).includes(provider)
 }
 
@@ -663,6 +666,8 @@ export interface StudioProviderProfile {
   /** Selectable generation models; absent means the single default model. */
   modelOptions?: StudioOption[]
   configured: boolean
+  /** The separate editing model can be ready even when generation has no selectable default. */
+  configuredForEdit?: boolean
   supportsEditing: boolean
   ratioOptions: StudioOption[]
   qualityOptions: StudioOption[]
@@ -683,14 +688,43 @@ export interface StudioProviderProfile {
 
 /** A model picker/request must use the same operation-specific default. */
 export function studioModelForMode(profile: StudioProviderProfile, mode: 'generate' | 'edit'): string {
+  if (profile.workflows !== undefined) {
+    // A ComfyUI workflow either takes reference images or it does not, so
+    // each mode has its own list; keep the default when it fits the mode.
+    const options = studioModelOptionsForMode(profile, mode)
+    return options.some(option => option.value === profile.model) ? profile.model : options[0]?.value ?? profile.model
+  }
   return mode === 'edit' ? profile.editModel ?? profile.model : profile.model
 }
 
 export function studioModelOptionsForMode(profile: StudioProviderProfile, mode: 'generate' | 'edit'): StudioOption[] {
+  if (profile.workflows !== undefined) {
+    return profile.workflows
+      .filter(workflow => mode === 'edit' ? workflow.images > 0 : workflow.images === 0)
+      .map(workflow => ({ value: workflow.name, label: workflow.name }))
+  }
   if (mode === 'edit' && profile.editModel !== undefined) {
     return [{ value: profile.editModel, label: profile.editModel }]
   }
   return profile.modelOptions ?? [{ value: profile.model, label: profile.model }]
+}
+
+/** Whether a provider profile can serve the requested operation. */
+export function studioProfileConfigured(profile: StudioProviderProfile | undefined, mode: 'generate' | 'edit' = 'generate'): boolean {
+  if (profile === undefined || !studioProfileSupportsMode(profile, mode)) return false
+  if (mode === 'edit') return profile.configuredForEdit ?? profile.configured
+  return profile.configured
+}
+
+/** The ComfyUI workflow a request names, when the profile is a ComfyUI one. */
+export function studioWorkflow(profile: Pick<StudioProviderProfile, 'workflows'> | undefined, model: string): StudioWorkflowInfo | undefined {
+  return profile?.workflows?.find(workflow => workflow.name === model)
+}
+
+/** Whether a profile can run the given mode at all (a ComfyUI install may only have image-input workflows). */
+export function studioProfileSupportsMode(profile: StudioProviderProfile, mode: 'generate' | 'edit'): boolean {
+  if (profile.workflows !== undefined) return studioModelOptionsForMode(profile, mode).length > 0
+  return mode === 'generate' || profile.supportsEditing
 }
 
 export function studioWatermarkCapability(profile: StudioProviderProfile | undefined, mode: 'generate' | 'edit'): StudioWatermarkCapability {
@@ -759,6 +793,8 @@ export interface StudioGenerateRequest {
   references?: StudioReference[]
   count?: number | undefined
   workspaceRoot?: string | undefined
+  /** ComfyUI only: reuse this {{seed}} instead of a random one (re-run a result). */
+  seed?: number | undefined
 }
 
 /** One individual generated image item in a workbench batch. */
@@ -769,6 +805,8 @@ export interface StudioGeneratedItem {
   savedTo?: string | undefined
   /** Raw bytes kept in the vault when the attachment layer normalized an animated result. */
   original?: { key: string; bytes: number; mediaType: ImageMediaType } | undefined
+  /** ComfyUI only: the concrete {{seed}} the workflow ran with. */
+  seed?: number | undefined
 }
 
 /** One completed workbench request. */

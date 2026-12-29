@@ -52,7 +52,7 @@ export function hasSubscriptionRatioMismatch(item: GalleryItem): boolean {
   return Math.abs((width / height) / (parts[0]! / parts[1]!) - 1) > 0.12
 }
 
-export const FieldSelect: FC<{ label: string; value: string; options: Array<{ value: string; label: string }>; onChange(value: string): void }> = ({ label, value, options, onChange }) => <label className="dsh-ig-field-select"><span>{label}</span><select value={value} onChange={event => onChange(event.target.value)}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+export const FieldSelect: FC<{ label: string; value: string; options: Array<{ value: string; label: string }>; onChange(value: string): void; disabled?: boolean; title?: string }> = ({ label, value, options, onChange, disabled, title }) => <label className="dsh-ig-field-select" {...(title === undefined ? {} : { title })}><span>{label}</span><select value={value} disabled={disabled === true} onChange={event => onChange(event.target.value)}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
 
 const LOCALIZED_QUALITIES: Record<string, { zh: string; en: string }> = {
   standard: { zh: '标准（推荐）', en: 'Standard (Recommended)' },
@@ -63,6 +63,7 @@ const LOCALIZED_QUALITIES: Record<string, { zh: string; en: string }> = {
   xhigh: { zh: '超高', en: 'Extra High' },
   max: { zh: '最高', en: 'Max' },
   hd: { zh: '高清', en: 'HD' },
+  workflow: { zh: '工作流默认', en: 'Workflow default' },
 }
 
 export function localizeRatioOptions(options: Array<{ value: string; label: string }>, lang: 'zh' | 'en'): Array<{ value: string; label: string }> {
@@ -80,6 +81,23 @@ export function localizeQualityOptions(options: Array<{ value: string; label: st
 }
 
 /** The host labels Studio providers in Chinese; channel names the user typed pass through. */
+export type ComfyUIStatusKey =
+  | 'comfyuiChecking'
+  | 'comfyuiNoGenerateWorkflow'
+  | 'comfyuiNoEditWorkflow'
+  | 'comfyuiNotConnected'
+
+/** 按探测状态与当前模式返回 ComfyUI 不可用时的文案键，避免图生图模式下误报“请切换到图生图”。 */
+export function comfyUIStatusKey(
+  pending: boolean,
+  online: boolean | undefined,
+  mode: 'generate' | 'edit',
+): ComfyUIStatusKey {
+  if (pending) return 'comfyuiChecking'
+  if (online === true) return mode === 'edit' ? 'comfyuiNoEditWorkflow' : 'comfyuiNoGenerateWorkflow'
+  return 'comfyuiNotConnected'
+}
+
 export function studioProfileLabel(profile: Pick<StudioProviderProfile, 'provider' | 'channel' | 'label'>, lang: 'zh' | 'en'): string {
   if (profile.channel !== undefined) return localizeChannelLabel(profile.label, lang)
   return lang === 'en' ? PROVIDER_ENGLISH_NAMES[profile.provider] : profile.label

@@ -31,6 +31,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { withOpenAICompatChannel, type Config } from './config.js'
 import { resolveApiKey } from './credentials.js'
+import { hasCustomImageProtocol } from './custom-image-protocol.js'
 import {
   canonicalOfficialModelId,
   cloudCredentialRef,
@@ -115,6 +116,7 @@ export function primeChannelModels(
 ): Promise<readonly string[]> {
   const baseURL = channel.baseURL.trim()
   if (baseURL.length === 0) return Promise.resolve([])
+  if (hasCustomImageProtocol(channel.customProtocol)) return Promise.resolve([])
   const key = cacheKeyFor(baseURL, channel.keyRef, config, 'openai-compat')
   const cached = cache.get(key)
   if (cached !== undefined && cached.expiresAt > now) return Promise.resolve(cached.models)
@@ -261,6 +263,7 @@ export function withCachedChannelModels(
   const pending: OpenAICompatChannel[] = []
   const widened = new Map<string, string[]>()
   for (const channel of channels) {
+    if (hasCustomImageProtocol(channel.customProtocol)) continue
     const key = relayCacheKey(channel, config)
     if (key === undefined) continue
     const known = agedModels(key)
@@ -375,6 +378,7 @@ function profileCacheKey(profile: StudioProviderProfile, config: Config): string
   if (profile.provider === 'openai-compat') {
     const channel = resolveOpenAICompatChannel(config, profile.channel)
     const baseURL = channel.baseURL.trim()
+    if (hasCustomImageProtocol(channel.customProtocol)) return undefined
     return baseURL.length === 0 ? undefined : cacheKeyFor(baseURL, channel.keyRef, config, 'openai-compat')
   }
   return isOfficialImageProvider(profile.provider) ? officialLookupKey(profile.provider, config) : undefined

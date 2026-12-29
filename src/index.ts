@@ -34,14 +34,17 @@ import { type ResolvedReferenceImage, resolveReferenceImages } from './reference
 import { decomposeSeedreamLayers, type LayerResult } from './seedream-layers.js'
 import { editSeedreamImage } from './seedream.js'
 import { generateSubscriptionImage, registerSubscriptionRoutes, subscriptionToolParameters, SubscriptionManager } from './subscription.js'
-import { CANVAS_STATE_ROUTE, DEFAULT_CLOUD_TIMEOUT_MS, IMAGE_GENERATION_NAMESPACE, cloudTimeoutFor, IMAGE_PROVIDERS, IMPORT_ROUTE, INSPIRATION_ROUTE, PREVIEW_ROUTE, STORAGE_STATS_ROUTE, STUDIO_ROUTE, TEST_CONNECTION_ROUTE, THUMB_ROUTE, VAULT_DELETE_ROUTE, VAULT_REFS_ROUTE, VAULT_ROUTE, VIDEO_CREDENTIAL_COPY_ROUTE, VIDEO_ROUTE, VIDEO_STUDIO_ROUTE, ZIP_CANCEL_ROUTE, ZIP_PROGRESS_ROUTE, ZIP_ROUTE, isOfficialImageProvider, mergeComfyUIPrompt, resolveCompatModelSelection, resolveOfficialModelSelection, resolveOpenAICompatChannel, type ImageProvider } from './shared.js'
+import { CANVAS_STATE_ROUTE, DEFAULT_CLOUD_TIMEOUT_MS, IMAGE_GENERATION_NAMESPACE, cloudTimeoutFor, IMAGE_PROVIDERS, IMPORT_ROUTE, INSPIRATION_ROUTE, PREVIEW_ROUTE, STORAGE_STATS_ROUTE, STUDIO_MAX_REFERENCES, STUDIO_ROUTE, GALLERY_ROUTE, TEST_CONNECTION_ROUTE, THUMB_ROUTE, VAULT_DELETE_ROUTE, VAULT_REFS_ROUTE, VAULT_ROUTE, VIDEO_CREDENTIAL_COPY_ROUTE, VIDEO_ROUTE, VIDEO_STUDIO_ROUTE, ZIP_CANCEL_ROUTE, ZIP_PROGRESS_ROUTE, ZIP_ROUTE, isOfficialImageProvider, mergeComfyUIPrompt, resolveCompatModelSelection, resolveOfficialModelSelection, resolveOpenAICompatChannel, type ImageProvider } from './shared.js'
 import { createInspirationRoute } from './inspiration-route.js'
 import { BUNDLED_INSPIRATION_CATALOG, searchInspirationCases } from './inspiration.js'
 import { channelPollsTask, channelSelectsGif, chatToolSize, generateFromStudio, describeStudio } from './studio.js'
 import { serveStudio } from './studio-route.js'
+import { comfyUIStudioOnline, comfyUIStudioTimeoutMs } from './studio-comfyui.js'
 import { serveTestConnection } from './test-route.js'
+import { galleryRoute } from './gallery-route.js'
 import { describeSettingsHealth, serveSettingsHealth } from './settings-health.js'
-import { SETTINGS_HEALTH_ROUTE, type SettingsHealth } from './shared.js'
+import { SETTINGS_HEALTH_ROUTE, CUSTOM_CHANNEL_LIVE_TEST_ROUTE, type SettingsHealth } from './shared.js'
+import { handleCustomChannelLiveTest, registerCustomChannelTool } from './custom-channel-tool.js'
 import { deleteImageFromWorkspace, getDshWorkspaceRoots, getDshWorkspacesFull, saveImageToWorkspace } from './workspace-save.js'
 import { xaiToolParameters } from './xai-params.js'
 import { compatRequestQuality, gifRequestFields, officialQualityOptions, outputRequestFields, validateGifFrameSize, validateOfficialSize } from './openai-output.js'
@@ -51,9 +54,11 @@ import { CLOUD_CAPABILITIES } from './capabilities.js'
 import { resolveWebAdmission, withWebAdmission, type WebAdmission } from './web-route.js'
 import { registerImageDeliverables, type ImageDeliverableNote } from './deliverables.js'
 import { registerVideoTools } from './video-tools.js'
+import { durationRange } from './video-plan.js'
+import { createVideoPlans, registerPlanTool } from './video-plans.js'
 import { videoStudioHandler } from './video-studio-route.js'
 import { videoCredentialCopyHandler } from './video-credential-route.js'
-import { videoKey } from './video-sources.js'
+import { selectVideoSource, videoKey, videoSources } from './video-sources.js'
 import { readVideoForZip, serveVideo } from './video-store.js'
 
 export { Config } from './config.js'
@@ -300,7 +305,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     const revision = ++imageContextRevision
     const config = current()
     try {
-      const description = await describeStudio(ctx, config, subscriptionManager)
+      // The prompt context keeps listing API-key and subscription channels only; no ComfyUI probe here.
+      const description = await describeStudio(ctx, config, subscriptionManager, { comfyui: false })
       const providers = description.providers.filter(profile => profile.configured).map(profile => profile.provider === 'openai-compat' && profile.channel !== undefined
         ? `${profile.provider} (channel: ${profile.channel})`
         : profile.provider)
@@ -352,6 +358,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
   }, 'dsh-image-gen: request image cache upkeep')
   let webAdmission: WebAdmission | undefined
+  let hasVideoPlanner = false
   const getWebAdmission = () => resolveWebAdmission(webAdmission, current().requireHostAdmission === true)
   ctx.inject(['connection'], (connectionCtx: Context) => {
     const check: WebAdmission = () => undefined
@@ -364,7 +371,11 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.inject(['webServer'], (webCtx: Context) => {
     const register = (route: WebRoute) => webCtx.webServer.register(withWebAdmission(route, getWebAdmission))
     registerSubscriptionRoutes(webCtx, subscriptionManager, getWebAdmission)
-    const videoStudio = videoStudioHandler(webCtx, current)
+    const plans = createVideoPlans(webCtx, current)
+    registerPlanTool(webCtx, current, plans)
+    hasVideoPlanner = true
+    webCtx.effect(() => () => { hasVideoPlanner = false }, 'dsh-image-gen: video planning')
+    const videoStudio = videoStudioHandler(webCtx, current, plans)
     webCtx.effect(() => register({
       kind: 'exact', path: VIDEO_STUDIO_ROUTE, handler: videoStudio,
     }), 'dsh-image-gen: video studio route')
@@ -380,9 +391,17 @@ export function apply(ctx: Context, config: Config = {}): void {
       handler: (req, res) => serveSettingsHealth(req, res, settingsHealth()),
     }), 'dsh-image-gen: settings health')
     webCtx.effect(() => register({
+      kind: 'exact', path: CUSTOM_CHANNEL_LIVE_TEST_ROUTE,
+      handler: (req, res) => handleCustomChannelLiveTest(webCtx, current, req, res),
+    }), 'dsh-image-gen: custom channel live test route')
+    webCtx.effect(() => register({
       kind: 'exact', path: IMAGE_ROUTE,
       handler: (req, res) => serveImage(req, res, { readImage: ref => ctx.attachments.readImage(ref) }),
     }), 'dsh-image-gen: image route')
+    webCtx.effect(() => register({
+      kind: 'exact', path: GALLERY_ROUTE,
+      handler: galleryRoute(),
+    }), 'dsh-image-gen: gallery route')
     webCtx.effect(() => register({
       kind: 'exact', path: THUMB_ROUTE,
       handler: (req, res) => serveThumb(req, res, {
@@ -527,7 +546,37 @@ export function apply(ctx: Context, config: Config = {}): void {
       text: () => canvasMirror.digest(),
     }), 'dsh-image-gen: canvas context')
   })
-  ctx.inject(['jobs'], owner => registerVideoTools(owner, current))
+  ctx.inject(['jobs'], owner => {
+    registerVideoTools(owner, current, () => hasVideoPlanner)
+    owner.inject(['systemPrompt'], scope => {
+      scope.effect(() => scope.systemPrompt.context({
+        name: 'dsh-image-gen:video', order: 61,
+        text: () => {
+          // The host assembles this text for every model request. A broken
+          // video configuration must disable this hint, never the agent turn.
+          try { return videoToolContext(current()) } catch (error) {
+            ctx.logger.warn(`dsh-image-gen: video prompt context unavailable: ${error instanceof Error ? error.message : String(error)}`)
+            return ''
+          }
+        },
+      }), 'dsh-image-gen: video tool context')
+    })
+  })
+  function videoToolContext(config: Config): string {
+    if (!videoSources(config).some(source => source.ready)) return ''
+    let limits = 'Clip limits unknown. Follow model defaults for unspecified durations.'
+    try {
+      const source = selectVideoSource(config)
+      const r = durationRange(source.provider, source.model)
+      if (r.known) limits = `Selected video model accepts ${r.min}–${r.max} seconds per clip, step ${r.step}.`
+    } catch { /* The tool will ask the user to choose a channel. */ }
+    return limits + ' For an explicit single video request that fits, use generate_video then video_result once. Do not split it by default. Omit provider, channel and model unless named. '
+      + (hasVideoPlanner
+        ? 'For previews, long videos or multiple scenes, first use plan_video(action=save) with the fewest suitable shots, preserving the requested total_seconds. Do not assume six seconds. Clips are independently generated, never promise continuous motion. Stop at the plan card. For edits read the current plan_id then save with its revision. Only after the user confirms, use plan_video(action=generate) with the same plan_id and latest revision.'
+        : 'For longer videos use one generate_video call with ordered shots and seconds per shot, then video_result once.')
+      + ' Never resubmit failed paid work or inspect files unless asked.'
+  }
+  registerCustomChannelTool(ctx)
   registerCanvasTools(ctx, canvasMirror, {
     // Materialization hook: view_canvas persists a screenshot only when the
     // model actually views it. The content-addressed store dedupes repeat
@@ -553,10 +602,12 @@ export function apply(ctx: Context, config: Config = {}): void {
           const fallbackRoot = Array.from(knownWorkspaceRoots)[0] || process.cwd()
           return generateFromStudio(ctx, current(), input, signal, fallbackRoot, subscriptionManager)
         },
-        maxBodyBytes: Math.ceil(ctx.attachments.imageLimits.maxImageBytes * 1.4 * 5) + 256 * 1024,
+        comfyUIOnline: () => comfyUIStudioOnline(current()),
+        maxBodyBytes: Math.ceil(ctx.attachments.imageLimits.maxImageBytes * 1.4 * STUDIO_MAX_REFERENCES) + 256 * 1024,
         timeoutMs: current().cloudTimeoutMs ?? DEFAULT_CLOUD_TIMEOUT_MS,
         channelSelectsGif: input => channelSelectsGif(current(), input),
-      channelPollsTask: input => channelPollsTask(current(), input),
+        channelPollsTask: input => channelPollsTask(current(), input),
+        providerTimeoutMs: input => input.provider === 'comfyui' ? comfyUIStudioTimeoutMs(current(), input) : undefined,
       }),
     }), 'dsh-image-gen: studio route')
     const serveInspiration = createInspirationRoute()

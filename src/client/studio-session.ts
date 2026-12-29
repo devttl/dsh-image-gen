@@ -18,7 +18,7 @@
  */
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { GalleryItem } from './gallery-store.js'
-import { STUDIO_WATERMARK_VALUES, studioModelOptionsForMode, studioTargetKey, studioWatermarkCapability, type StudioConfigResponse, type StudioProvider, type StudioProviderProfile, type StudioWatermark } from '../shared.js'
+import { STUDIO_WATERMARK_VALUES, studioModelOptionsForMode, studioProfileConfigured, studioTargetKey, studioWatermarkCapability, type StudioConfigResponse, type StudioProvider, type StudioProviderProfile, type StudioWatermark } from '../shared.js'
 
 export type StudioBatchKind = 'multi-model' | 'multi-image'
 
@@ -28,6 +28,11 @@ export interface StudioViewState {
   currentBatch: GalleryItem[] | null
   selectedBatchIds: string[]
   batchKind: StudioBatchKind | null
+  /** Viewport state is optional for compatibility with sessions saved by older builds. */
+  canvasSurface?: 'preview' | 'infinite'
+  zoom?: number
+  fit?: boolean
+  offset?: { x: number; y: number }
 }
 
 /**
@@ -255,11 +260,13 @@ export function resolveStudioProviderPicker(
   profiles: readonly StudioProviderProfile[],
   selectedKey: string,
   showAll: boolean,
+  mode: 'generate' | 'edit' = 'generate',
 ): { options: StudioProviderProfile[]; showFilter: boolean } {
-  const showFilter = profiles.some(item => item.configured)
+  const eligible = mode === 'edit' ? profiles.filter(item => item.supportsEditing) : profiles
+  const showFilter = eligible.some(item => studioProfileConfigured(item, mode))
   const includeAll = showAll || !showFilter
   return {
-    options: profiles.filter(item => includeAll || item.configured || studioTargetKey(item.provider, item.channel) === selectedKey),
+    options: eligible.filter(item => includeAll || studioProfileConfigured(item, mode) || studioTargetKey(item.provider, item.channel) === selectedKey),
     showFilter,
   }
 }

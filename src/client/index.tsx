@@ -1,7 +1,9 @@
 // Must stay the first import: it makes CSS.supports callable before tldraw's
 // module-scope environment probe runs (#40, #172); see css-supports-shim.ts.
 import './tl/css-supports-shim.js'
-import { videoDefinition, VideoResultNode } from './video-view.js'
+import { videoDefinition, VideoResultNode, VideoToolRow, watchVideoJob } from './video-view.js'
+import { videoPlanDefinition, VideoPlanCard } from './video-plan-card.js'
+import { customChannelProposalDefinition, CustomChannelProposalCard } from './custom-channel-card.js'
 import { installDatalistScrollFix } from './datalist-scroll-fix.js'
 import { compatEditFormat } from '../watermark.js'
 import { useEffect, useId, useState, useRef, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
@@ -219,7 +221,7 @@ type SettingsCardProps = InjectFace<SettingsFace> & { view?: 'summary' | 'page' 
 type SlotInject = (key: string, factory: () => () => void) => void
 
 interface ModernUiConversation {
-  events: { register(definition: ReturnType<typeof createImageResultDefinition> | typeof videoDefinition): () => void }
+  events: { register(definition: ReturnType<typeof createImageResultDefinition> | typeof videoDefinition | typeof videoPlanDefinition | typeof customChannelProposalDefinition): () => void }
 }
 
 /** Right-sidebar tab-type registration id (DSH 0.1.5 `sidebarRightTabs`). */
@@ -399,6 +401,16 @@ export function apply(ctx: Context): void {
         inject: () => ({ locale }),
       }, PromotedImageResultNode))
       owner.effect(() => uiConversation.events.register(videoDefinition), 'dsh-image-gen: video result node')
+      owner.effect(() => uiConversation.events.register(videoPlanDefinition), 'dsh-image-gen: video plan node')
+      ;(owner.slots.inject as SlotInject)('conversation.chat.node', () => ownerRegister({
+        name: 'conversation.chat.node', key: videoPlanDefinition.kind, inject: () => ({ locale }),
+      }, VideoPlanCard))
+      owner.effect(() => uiConversation.events.register(customChannelProposalDefinition), 'dsh-image-gen: custom channel proposal node')
+      ;(owner.slots.inject as SlotInject)('conversation.chat.node', () => ownerRegister({
+        name: 'conversation.chat.node',
+        key: customChannelProposalDefinition.kind,
+        inject: () => ({ scope, credentials: credentialsProxy, credentialsAvailable, locale }),
+      }, CustomChannelProposalCard))
       ;(owner.slots.inject as SlotInject)('conversation.chat.node', () => ownerRegister({
         name: 'conversation.chat.node',
         key: videoDefinition.kind,
@@ -535,6 +547,16 @@ export function apply(ctx: Context): void {
     key: 'edit_image',
     inject: (): ImageCardFace => ({ locale, promoted: promotion.enabled }),
   }, GeneratedImageCard))
+
+  for (const key of ['generate_video', 'video_result', 'merge_videos', 'plan_video']) {
+    ctx.slots.inject('tool.call.toolview', () => register({
+      name: 'tool.call.toolview', key,
+      inject: (sessionId: string) => ({
+        locale, promoted: promotion.enabled,
+        watch: watchVideoJob(ctx.get('jobs'), sessionId),
+      }),
+    }, VideoToolRow))
+  }
 
   // 3. Native conversation view tab (DSH official slot: 'conversation.view')
   ;(ctx.slots.inject as SlotInject)('conversation.view', () => register({

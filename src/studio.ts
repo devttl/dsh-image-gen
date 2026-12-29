@@ -29,6 +29,7 @@ import {
   resolveOpenAICompatChannel,
   resolveOpenAICompatChannels,
   resolveOpenAICompatModels,
+  isStudioProvider,
   studioWatermarkCapability,
   studioModelForMode,
   studioModelOptionsForMode,
@@ -52,6 +53,8 @@ import { keepGeneratedOriginal } from './vault-registry.js'
 import { vaultConfigOf } from './vault-store.js'
 import { refreshProfileModels, widenProfileModels, withCachedChannelModels } from './channel-model-discovery.js'
 import { compatEditExtraBody, compatEditFormat, selectedWatermark, watermarkProfile } from './watermark.js'
+import { customImageProtocolSupportsEditing, customImageProtocolUsesToken, hasCustomImageProtocol } from './custom-image-protocol.js'
+import { comfyUIStudioProfile, generateComfyUIFromStudio } from './studio-comfyui.js'
 
 const LEGACY_OPENAI_TABLE: Record<string, Record<string, string>> = {
   '1:1': { '1K': '1024x1024' },
@@ -217,6 +220,7 @@ export async function describeStudio(
   ctx: Context,
   config: Config,
   subscriptions?: SubscriptionManager | undefined,
+  options?: { comfyui?: boolean },
 ): Promise<StudioConfigResponse> {
   const effectiveConfig = withCachedChannelModels(config).config
   const compatChannels = resolveOpenAICompatChannels(effectiveConfig)
@@ -252,9 +256,12 @@ export async function describeStudio(
     const signedIn = subStatuses.find(entry => entry[0] === provider)?.[1] === true
     return subscriptionStudioProfile(provider, signedIn)
   })
-  const profiles = [...cloudProfiles, ...subProfiles]
+  // The UI checks reachability separately so a slow local server cannot delay cloud rows.
+  const comfyProfile = options?.comfyui === false ? undefined : comfyUIStudioProfile(config, false)
+  const profiles = [...cloudProfiles, ...subProfiles, ...(comfyProfile === undefined ? [] : [comfyProfile])]
   const preferred = config.provider
-  const activeProvider = isStudioPreferred(preferred)
+  // ComfyUI has no row until a workflow is imported, so the saved default only counts when its row exists.
+  const activeProvider = isStudioPreferred(preferred) && profiles.some(profile => profile.provider === preferred)
     ? preferred
     : profiles.find(profile => profile.configured)?.provider ?? 'google'
   const activeChannel = activeProvider === 'openai-compat'
@@ -271,8 +278,7 @@ export async function describeStudio(
 
 /** The persisted default provider is usable directly when the workbench can drive it. */
 function isStudioPreferred(preferred: string | undefined): preferred is NonNullable<StudioConfigResponse['activeProvider']> {
-  return preferred !== undefined && (CLOUD_IMAGE_PROVIDERS as readonly string[]).includes(preferred)
-    || preferred !== undefined && (SUBSCRIPTION_PROVIDERS as readonly string[]).includes(preferred)
+  return preferred !== undefined && isStudioProvider(preferred)
 }
 
 /** Subscription profiles come from the shared capability table (see capabilities.ts). */
@@ -328,6 +334,9 @@ export async function generateFromStudio(
     assertAllowed(subProfile, input, input.output?.format === 'gif')
     return generateSubscriptionFromStudio(ctx, subscriptions, input, signal)
   }
+  if (input.provider === 'comfyui') {
+    return generateComfyUIFromStudio(ctx, config, input, signal, reference => readStudioReference(ctx, reference, signal))
+  }
   const channel = input.provider === 'openai-compat' ? resolveOpenAICompatChannel(config, input.channel) : undefined
   const requestConfig = input.provider === 'openai-compat' ? withOpenAICompatChannel(config, input.channel) : config
   const profile = widenProfileModels(studioProfile(requestConfig, input.provider, true, channel?.id), requestConfig).profile
@@ -336,9 +345,9 @@ export async function generateFromStudio(
   assertAllowed(profile, { ...input, model }, input.output?.format === 'gif' || channelGif)
   const active = resolveProvider(withProviderOverrides(requestConfig, input.provider, model))
   const transport = providerTransport(requestConfig.providerProxies, active.provider)
-  if (active.provider === 'comfyui') throw new Error('ComfyUI 暂未接入工作台')
+  if (active.provider === 'comfyui') throw new Error('ComfyUI 应通过工作流渠道执行')
   if (isSubscriptionProvider(active.provider)) throw new Error('订阅生图应通过订阅渠道执行')
-  // ComfyUI is rejected above; subscription channels were routed earlier; narrow for the closures below.
+  // ComfyUI and subscription channels were routed earlier; narrow for the closures below.
   const wired = active
   const credential = await requireApiKey(ctx, input.provider, undefined, channel?.keyRef)
 
@@ -738,21 +747,37 @@ function compatibleStudioProfile(config: Config, model: string, configured: bool
     ...(effectiveModel.length > 0 ? { openaiCompatModel: effectiveModel } : {}),
     openaiCompatModels: selection.models,
   }).map(value => ({ value, label: value }))
+  const customProtocol = hasCustomImageProtocol(config.openaiCompatCustomProtocol)
+    ? config.openaiCompatCustomProtocol
+    : undefined
+  const includeQuality = customProtocol === undefined
+    || customProtocol.generateBody === undefined
+    || customImageProtocolUsesToken(customProtocol.generateBody, '{{quality}}')
+    || customImageProtocolUsesToken(customProtocol.editBody, '{{quality}}')
+  const supportsEditing = customProtocol === undefined
+    ? true
+    : customImageProtocolSupportsEditing(customProtocol)
+  const editConfigured = supportsEditing && configured
+    && ((config.openaiCompatEditModel?.trim().length ?? 0) > 0 || effectiveModel.length > 0)
   const capabilityProfile = {
     modelOptions,
-    generationQualityOptions: compatQualityOptions(config),
-    defaultGenerationQuality: compatRequestQuality(config) ?? PROVIDER_DEFAULT_QUALITY,
+    ...(includeQuality ? {
+      generationQualityOptions: compatQualityOptions(config),
+      defaultGenerationQuality: compatRequestQuality(config) ?? PROVIDER_DEFAULT_QUALITY,
+    } : {}),
     resolutionOptions: Object.fromEntries(groups.map(group => [group.ratio, group.tiers.map(entry => ({ value: entry.tier, label: `${entry.tier} · ${entry.size}` }))])),
   }
   // Empty table keeps the historical resolution value for persisted selections.
   if (config.openaiCompatSizes === undefined || Object.keys(config.openaiCompatSizes).length === 0) {
     return {
       ...profile('openai-compat', effectiveModel, profileConfigured, ['1:1', '3:2', '2:3'].map(option), [{ value: 'standard', label: '标准（推荐）' }], '1:1', 'standard'),
+      supportsEditing,
+      configuredForEdit: editConfigured,
       ...capabilityProfile,
       resolutionOptions: Object.fromEntries(groups.map(group => [group.ratio, [{ value: 'standard', label: `标准 · ${group.tiers[0]!.size}` }]])),
     }
   }
-  return { ...openAICompatStudioProfile(config, effectiveModel, profileConfigured), ...capabilityProfile }
+  return { ...openAICompatStudioProfile(config, effectiveModel, profileConfigured), supportsEditing, configuredForEdit: editConfigured, ...capabilityProfile }
 }
 
 function profile(
@@ -822,7 +847,12 @@ function assertAllowed(profile: StudioProviderProfile, input: StudioGenerateRequ
     if (!profile.qualityOptions.some(option => option.value === selectedQuality)) throw new Error('该 Provider 不支持所选清晰度')
     if (input.resolution !== undefined && profile.resolutionOptions !== undefined && !profile.resolutionOptions[input.ratio]?.some(option => option.value === input.resolution)) throw new Error('该比例不支持所选分辨率')
   } else if (input.provider === 'openai' && !profile.qualityOptions.some(option => option.value === selectedQuality)) throw new Error('该 Provider 不支持所选清晰度')
-  if (input.generationQuality !== undefined && input.provider === 'openai-compat' && !profile.generationQualityOptions?.some(option => option.value === input.generationQuality)) throw new Error('该 Provider 不支持所选生成质量')
+  if (
+    input.generationQuality !== undefined
+    && input.provider === 'openai-compat'
+    && !(profile.generationQualityOptions === undefined && input.generationQuality === PROVIDER_DEFAULT_QUALITY)
+    && !profile.generationQualityOptions?.some(option => option.value === input.generationQuality)
+  ) throw new Error('该 Provider 不支持所选生成质量')
   if ((input.resolution !== undefined || input.generationQuality !== undefined) && input.provider !== 'openai' && input.provider !== 'openai-compat') throw new Error('该 Provider 不支持独立的 OpenAI 输出参数')
   if (input.watermark !== undefined && input.watermark !== 'default'
     && studioWatermarkCapability(profile, input.mode).status !== 'supported') throw new Error('该渠道尚未确认当前操作的水印控制，请刷新工作台')

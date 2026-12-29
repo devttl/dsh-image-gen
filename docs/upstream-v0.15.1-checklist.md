@@ -37,16 +37,16 @@
 
 ### 上游 v0.15.1 有、本地缺失或未接线
 
-- [ ] **可勾选模型管理**：上游新增 `imageModelsExcluded`、`openaiCompatExcludedModels` 配置字段，实时发现的模型可被排除；涉及 `config.ts`、`shared.ts`、`channel-model-discovery.ts`、设置页 `index.tsx`、`plugin-style.ts`、`plugin-i18n.ts` 及法/俄 locale。
-- [ ] **Studio 支持 ComfyUI 工作流**：上游新增 `src/studio-comfyui.ts`，并修改 `studio.ts`、`studio-route.ts`、`shared.ts`、`comfyui-workflow.ts`、`comfyui.ts`、`studio-view.tsx`、`multi-model-compare.ts`、`video-tools.ts`、`video-studio-route.ts`、`video-plans.ts`。
-- [ ] **ComfyUI 相关修复**：非阻塞 ComfyUI 检查、按模式选择工作流、seed 与参考图校验、不含 `{{seed}}` 的工作流不发送 seed。
+- [x] **可勾选模型管理**：已在 `9d19ec2` 落地，并在后续补齐自定义协议渠道跳过模型发现；包含 `imageModelsExcluded`、`openaiCompatExcludedModels`、实时发现排除、设置页标签列表、工作台/输入栏/工具默认模型解析与保存回滚。
+- [x] **Studio 支持 ComfyUI 工作流**：已移植 `src/studio-comfyui.ts`，同步 `studio.ts`、`studio-route.ts`、`shared.ts`、`studio-view.tsx`、`studio-session.ts`、`multi-model-compare.ts` 的 ComfyUI 工作流选择、非阻塞连接探测、固定 seed 重跑、多模型对比与路由超时。
+- [x] **ComfyUI 相关修复**：已在 `9d19ec2` 与 P1 落地，包含非阻塞连接探测、按模式选择工作流、seed 与参考图数量校验、无 `{{seed}}` 工作流不报告/使用 seed。
 - [ ] **React Flow 画布体系**：本地保留 Fabric.js 画布（`src/client/tl/*`）；上游已有 `src/client/canvas/*`（canvas 节点、section、批量生成、影片合成、工作流节点、导出、Quick Add、同步、箭头标注 `canvas-arrow.ts`、文本标签、本地插图、胶囊/主题样式等）及 `src/canvas-mutations*.ts`。
 - [ ] **Studio 侧修复**：DSH 0.4 工作区环境解析、会话视图内画廊尺寸（#253）；灵感分类跳转跳过中间缩略图（#250/#251）。
-- [ ] **视频方案（plan_video）接线**：`src/video-plans.ts` 与 `src/client/video-plan-card.tsx` 已存在但未接线（`src/index.ts` 未调用 `createVideoPlans` / `registerPlanTool`，`src/client/index.tsx` 未注册 `videoPlanDefinition` / `VideoPlanCard`）。
-- [ ] **视频系统提示词上下文**：上游 `dsh-image-gen:video` prompt context 未接入。
-- [ ] **自定义渠道工具**：`registerCustomChannelTool(ctx)` 未在 `src/index.ts` 调用；`customChannelProposalDefinition` / `CustomChannelProposalCard` 未在 `src/client/index.tsx` 注册。
-- [ ] **自定义渠道 live-test 路由**：`CUSTOM_CHANNEL_LIVE_TEST_ROUTE` / `handleCustomChannelLiveTest` 未注册。
-- [ ] **服务端图库**：`src/gallery-route.ts`、`src/gallery-store.ts` 与 `GALLERY_ROUTE` 未移植。
+- [x] **视频方案（plan_video）接线**：`src/index.ts` 已注册 `createVideoPlans` / `registerPlanTool` 并传入 `videoStudioHandler`；客户端已注册 `videoPlanDefinition` / `VideoPlanCard` 及视频工具结果行。
+- [x] **视频系统提示词上下文**：已接入 `dsh-image-gen:video` prompt context，按是否存在视频方案工具切换提示文案。
+- [x] **自定义渠道工具**：已调用 `registerCustomChannelTool(ctx)`，并在 `src/client/index.tsx` 注册 `customChannelProposalDefinition` / `CustomChannelProposalCard`；同时同步完整版 `custom-channel-tool.ts`、`custom-channel-card.tsx` 与 `custom-image-protocol.ts`。
+- [x] **自定义渠道 live-test 路由**：已在 `shared.ts` 导出常量并在 `src/index.ts` 注册 `CUSTOM_CHANNEL_LIVE_TEST_ROUTE` / `handleCustomChannelLiveTest`。
+- [x] **服务端图库**：已移植 `src/gallery-route.ts`、`src/gallery-store.ts`，注册 `GALLERY_ROUTE`，并在客户端补齐图库镜像推送/拉取与删除墓碑同步。
 - [x] **角色参考库**：已移植 `src/character-reference*.ts`、角色数据（6 个 JSON 及打包复制脚本）、`src/client/character-reference-*.ts*`；灵感页新增「角色制作」标签，支持人像/服装/姿势配方、收藏、生成角色 Prompt，并带入工作台多参考图或当前会话草稿；灵感路由新增角色目录与图片代理端点。
 - [ ] **画布变更队列**：`src/canvas-mutations-route.ts` / `CANVAS_MUTATIONS_ROUTE` 未移植。
 - [ ] **其余源码差异**：`src/index.ts`、`src/shared.ts`、`src/config.ts`、`src/comfyui*.ts`、`video-*.ts`、`provider-pill.tsx`、`plugin-style.ts`、`studio-*.tsx` 等 87 个文件与上游存在内容差异；测试文件也缺少上游新增部分。
@@ -306,10 +306,10 @@
    - [x] 同步 ComfyUI 相关修复：`comfyui-workflow.ts`、`comfyui.ts`、`provider-pill.tsx`、`mask-edit.ts`、`video-tools.ts`、`video-studio-route.ts`、`video-plans.ts`、studio i18n/locale。
    - [x] 额外补齐本地分支遗漏的上游能力：ChatGPT 订阅通过 `edit_image` 将参考图生成为 GIF（`index.ts`、`subscription.ts`、`subscription/manager.ts`、`openai-output.ts` 及对应测试）。
    - 说明：以上统计与文件清单为 `07c8933` 基线快照，P0 改动尚未提交，提交后再更新差异列表。
-2. **P1（功能补齐）**：
-   - 接线 `plan_video`、`VideoPlanCard`、视频系统提示词；
-   - 注册 `registerCustomChannelTool`、提案卡片、`CUSTOM_CHANNEL_LIVE_TEST_ROUTE`；
-   - 移植 `studio-comfyui.ts` 及 Studio/多模型对比的 ComfyUI 工作流支持；
-   - `gallery-route.ts` / `gallery-store.ts` 服务端图库。
+2. **P1（功能补齐）** — 状态：已完成（未提交改动，待提交）：
+   - [x] 接线 `plan_video`、`VideoPlanCard`、视频系统提示词；
+   - [x] 注册 `registerCustomChannelTool`、提案卡片、`CUSTOM_CHANNEL_LIVE_TEST_ROUTE`；
+   - [x] 移植 `studio-comfyui.ts` 及 Studio/多模型对比的 ComfyUI 工作流支持；
+   - [x] `gallery-route.ts` / `gallery-store.ts` 服务端图库与客户端镜像同步。
 3. **P2（架构级）**：React Flow 画布 / Canvas sections / 箭头与文本工具 / 角色参考库 / canvas mutations 队列（需先决定保留 Fabric 还是整体迁移）。
 4. **收尾**：迁移上游新增测试；清理本地过期断言（`workbench-style.spec.ts` 11 个、`video-film.spec.ts` 3 个当前失败）；评估设置页 4 标签 vs 上游 2 标签的取舍。
