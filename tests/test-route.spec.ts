@@ -171,7 +171,7 @@ describe('test connection route', () => {
   })
 
   it('probes the requested provider with its stored key', async () => {
-    const fetchMock = stubProbeFetch(async () => new Response('ok', { status: 200 }))
+    const fetchMock = stubProbeFetch(async () => Response.json({ data: [] }))
     await startServer({ key: 'sk-live' })
     const response = await fetch(serverUrl, {
       method: 'POST',
@@ -185,7 +185,7 @@ describe('test connection route', () => {
   })
 
   it('probes a named compat channel against its own relay and credential slot', async () => {
-    const fetchMock = stubProbeFetch(async () => new Response('ok', { status: 200 }))
+    const fetchMock = stubProbeFetch(async () => Response.json({ data: [] }))
     await startServer({
       key: 'sk-relay-b',
       config: () => ({
@@ -490,7 +490,7 @@ describe('openai model pull', () => {
     }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
     const result = await fetchOpenAIImageModels('openai-compat', { openaiCompatBaseURL: 'https://relay.example.com/v1/' }, 'sk-relay')
-    expect(result).toEqual({ ok: true, models: ['flux-pro-1.1', 'qwen-image'] })
+    expect(result).toEqual({ ok: true, models: ['flux-pro-1.1', 'qwen-image'], otherModels: ['deepseek-chat'] })
     expect(String(fetchMock.mock.calls[0][0])).toBe('https://relay.example.com/v1/models')
   })
 

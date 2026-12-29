@@ -43,17 +43,24 @@ import {
   SUBSCRIPTION_STATUS_ROUTE,
   TEST_CONNECTION_ROUTE,
   activeComfyUIWorkflow,
+  canonicalOfficialModelId,
   cloudCredentialRef,
+  isOfficialImageProvider,
   isSubscriptionProvider,
   openAICompatKeyRef,
   resolveComfyUIWorkflows,
+  resolveCompatModelSelection,
+  resolveModelExclusions,
   resolveOpenAICompatChannels,
   resolveOpenAICompatModels,
+  resolveOfficialModelSelection,
   uniqueComfyUIWorkflowName,
   localizeChannelLabel,
   type CloudImageProvider,
   type ComfyUIWorkflowEntry,
+  type OfficialImageProvider,
   type OpenAICompatChannel,
+  type ResolvedModelSelection,
   type ImageProvider,
   type StudioGenerateResponse,
   type SubscriptionProvider,
@@ -114,11 +121,14 @@ interface ImageSettings {
   googleNative?: boolean
   openaiBaseURL?: string
   openaiModel?: string
+  imageModels?: Partial<Record<ImageProvider, string[]>>
+  imageModelsExcluded?: Partial<Record<ImageProvider, string[]>>
   openaiSizes?: Record<string, Record<string, string>>
   openaiCompatLabel?: string
   openaiCompatBaseURL?: string
   openaiCompatModel?: string
   openaiCompatModels?: string[]
+  openaiCompatExcludedModels?: string[]
   openaiCompatChannels?: OpenAICompatChannel[]
   openaiCompatActiveChannel?: string
   openaiCompatSupportsGif?: boolean
@@ -624,6 +634,7 @@ interface ProviderRowState {
   label: string
   model: string
   models: string[]
+  excludedModels: string[]
   supportsGif: boolean
   editModel: string
   videoModel: string
@@ -636,6 +647,7 @@ interface ProviderRowState {
   testResult: ProbeOutcome | undefined
   fetchingModels: boolean
   modelOptions: string[]
+  otherModelOptions: string[]
   modelFetchMessage: string
   modelFetchIsError: boolean
   saving: boolean
@@ -665,6 +677,7 @@ function emptyProviderRow(): ProviderRowState {
     label: '',
     model: '',
     models: [],
+    excludedModels: [],
     supportsGif: false,
     editModel: '',
     videoModel: '',
@@ -677,6 +690,7 @@ function emptyProviderRow(): ProviderRowState {
     testResult: undefined,
     fetchingModels: false,
     modelOptions: [],
+    otherModelOptions: [],
     modelFetchMessage: '',
     modelFetchIsError: false,
     saving: false,
@@ -763,10 +777,12 @@ function compatChannelRowKey(channelId: string): `openai-compat:${string}` {
 }
 
 function compatRowFields(channel: OpenAICompatChannel): Partial<ProviderRowState> {
+  const selection = resolveCompatModelSelection(channel.model, channel.models, channel.excludedModels)
   return {
     label: channel.label,
-    model: channel.model,
-    models: resolveOpenAICompatModels({ openaiCompatModel: channel.model, openaiCompatModels: channel.models ?? [] }),
+    model: selection.model,
+    models: selectableModelsOf(selection),
+    excludedModels: selection.excluded,
     supportsGif: channel.supportsGif === true,
     editModel: channel.editModel ?? '',
     videoModel: channel.videoModel ?? '',
@@ -783,9 +799,13 @@ function compatRowFields(channel: OpenAICompatChannel): Partial<ProviderRowState
 
 /** The persisted-value subset of one row: exactly the fields the snapshot effect adopts. */
 function persistedRowFields(value: ImageSettings | undefined, provider: Provider): Partial<ProviderRowState> {
+  const selection = isModelListProvider(provider) ? officialRowModel(provider, value) : undefined
   return {
-    model: modelOf(provider, value),
+    model: selection?.model ?? modelOf(provider, value),
     baseURL: baseURLOf(provider, value),
+    ...(provider !== 'openai-compat' && !isSubscriptionProvider(provider) && provider !== 'comfyui'
+      ? { models: selection?.models ?? value?.imageModels?.[provider] ?? [] } : {}),
+    ...(selection === undefined ? {} : { excludedModels: selection.excluded }),
     ...(provider === 'openai-compat' ? compatRowFields(resolveOpenAICompatChannels(value ?? {})[0]!) : {}),
     ...(provider === 'comfyui' ? {
       workflows: resolveComfyUIWorkflows(value ?? {}),
@@ -814,14 +834,55 @@ function sameDraftValue(last: unknown, current: unknown): boolean {
   return last === current
 }
 
+/** The models a provider row offers to the workbench, with its default always included. */
+function selectableModelsOf(row: { model?: string; models?: readonly string[] }, official?: OfficialImageProvider): string[] {
+  const models = resolveOpenAICompatModels({
+    ...(row.model === undefined ? {} : { openaiCompatModel: row.model }),
+    ...(row.models === undefined ? {} : { openaiCompatModels: row.models }),
+  })
+  return official === undefined ? models : [...new Set(models
+    .map(model => canonicalOfficialModelId(official, model))
+    .filter(Boolean))]
+}
+
+/** Bring the selectable-model section, or one of its models, into view after a discovery click. */
+function revealModelSelection(target: ProviderRowTarget, id?: string): void {
+  if (typeof document === 'undefined') return
+  const reveal = (): void => {
+    const section = document.querySelector(`[data-model-selection="${target}"]`)
+    if (!(section instanceof HTMLElement)) return
+    const wanted = id?.trim()
+    const chip = wanted === undefined
+      ? undefined
+      : [...section.querySelectorAll<HTMLElement>('[data-selected-model]')].find(element => element.dataset.selectedModel === wanted)
+    const targetElement = chip ?? section
+    targetElement.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(reveal)
+  else setTimeout(reveal, 0)
+}
+
+function isModelListProvider(provider: Provider): provider is OfficialImageProvider {
+  return isOfficialImageProvider(provider)
+}
+
+/** Persisted official settings resolved into the allowed list, default, and exclusions. */
+function officialRowModel(provider: OfficialImageProvider, value: ImageSettings | undefined): ResolvedModelSelection {
+  return resolveOfficialModelSelection(value ?? {}, provider)
+}
+
 /** Build one row per provider from persisted settings, including ComfyUI extras. */
 function rowsFromSettings(value: ImageSettings | undefined): ProviderRows {
   const rows = {} as ProviderRows
   for (const provider of IMAGE_PROVIDERS) {
+    const selection = isModelListProvider(provider) ? officialRowModel(provider, value) : undefined
     rows[provider] = {
       ...emptyProviderRow(),
-      model: modelOf(provider, value),
+      model: selection?.model ?? modelOf(provider, value),
       baseURL: baseURLOf(provider, value),
+      ...(provider !== 'openai-compat' && !isSubscriptionProvider(provider) && provider !== 'comfyui'
+        ? { models: selection?.models ?? value?.imageModels?.[provider] ?? [] } : {}),
+      ...(selection === undefined ? {} : { excludedModels: selection.excluded }),
       ...(provider === 'google' ? { googleNative: value?.googleNative === true } : {}),
       ...(provider === 'openai' ? { sizeTableText: editExtraTextOf(value?.openaiSizes) } : {}),
       ...(provider === 'comfyui' ? {
@@ -997,6 +1058,8 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   // draft still mirrors it, so unrelated snapshot changes (a proxy-only save)
   // never reset in-progress edits (#180 review).
   const persistedRows = useRef<Partial<Record<ProviderRowTarget, Partial<ProviderRowState>>>>({})
+  const imageModelWrites = useRef(Promise.resolve())
+  const modelFetchGenerations = useRef<Record<string, number>>({})
   const [compatChannels, setCompatChannels] = useState<OpenAICompatChannel[]>(() => resolveOpenAICompatChannels(props.scope.getSnapshot().value ?? {}).slice(1))
   // Bumped by host credential events so every badge re-checks without remounting.
   const [keyTick, setKeyTick] = useState(0)
@@ -1325,8 +1388,111 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     return () => { active = false }
   }, [credentials, credentialsAvailable, keyTick, videoCredentialSignature])
 
-  const updateRow = (target: ProviderRowTarget, patch: Partial<ProviderRowState>): void => {
-    setRows(current => ({ ...current, [target]: { ...current[target], ...patch } }))
+  const updateRow = (
+    target: ProviderRowTarget,
+    patchOrUpdate: Partial<ProviderRowState> | ((row: ProviderRowState) => Partial<ProviderRowState>),
+  ): void => {
+    setRows(current => {
+      const row = current[target]
+      if (!row) return current
+      const patch = typeof patchOrUpdate === 'function' ? patchOrUpdate(row) : patchOrUpdate
+      if (Object.keys(patch).length === 0) return current
+      return { ...current, [target]: { ...row, ...patch } }
+    })
+  }
+
+  /** Make an already selectable model the row's default. */
+  const selectModelAsDefault = (target: ProviderRowTarget, id: string): void => {
+    const model = id.trim()
+    if (model.length === 0) return
+    updateRow(target, row => {
+      const previous = row.model.trim()
+      const excluded = new Set(row.excludedModels.map(value => value.trim()))
+      const keepPrevious = previous.length > 0 && previous !== model && !excluded.has(previous)
+      return {
+        model,
+        models: resolveOpenAICompatModels({
+          openaiCompatModel: model,
+          openaiCompatModels: keepPrevious ? [...row.models, previous] : row.models,
+        }),
+        excludedModels: row.excludedModels.filter(value => value.trim() !== model),
+      }
+    })
+  }
+
+  /** Add a discovered model to the selectable list without changing the default. */
+  const addSelectableModel = (target: ProviderRowTarget, id: string): void => {
+    const model = id.trim()
+    if (model.length === 0) return
+    updateRow(target, row => ({
+      models: resolveOpenAICompatModels({ openaiCompatModel: row.model, openaiCompatModels: [...row.models, model] }),
+      excludedModels: row.excludedModels.filter(value => value.trim() !== model),
+    }))
+    revealModelSelection(target, model)
+  }
+
+  /** Remove a model from the selectable list, advancing the default when needed. */
+  const removeSelectableModel = (target: ProviderRowTarget, id: string): void => {
+    const model = id.trim()
+    if (model.length === 0) return
+    updateRow(target, row => {
+      const remaining = selectableModelsOf(row).filter(value => value !== model)
+      const removedDefault = row.model.trim() === model
+      return {
+        models: remaining,
+        ...(removedDefault ? { model: remaining[0] ?? '' } : {}),
+        excludedModels: resolveModelExclusions([...row.excludedModels, model], remaining),
+      }
+    })
+  }
+
+  /** Report both errors when a failed paired save cannot roll its first write back. */
+  const modelRollbackError = (original: unknown, rollback: unknown): Error => new Error(t('modelSaveRollbackFailed', {
+    error: original instanceof Error ? original.message : String(original),
+    rollback: rollback instanceof Error ? rollback.message : String(rollback),
+  }))
+
+  /** Serialize model writes and undo completed steps if the host rejects any field. */
+  const writeModelSelection = async (provider: CloudImageProvider, model: string, selected: string[], excluded: string[]): Promise<void> => {
+    const operation = imageModelWrites.current.then(async () => {
+      const settings = props.scope.getSnapshot().value
+      const changes: Array<[field: string, next: unknown, previous: unknown]> = []
+      if (provider === 'openai-compat') {
+        changes.push(
+          ['openaiCompatModels', selected, settings?.openaiCompatModels ?? []],
+          ['openaiCompatExcludedModels', excluded, settings?.openaiCompatExcludedModels ?? []],
+        )
+      } else {
+        for (const [field, values] of [['imageModels', selected], ['imageModelsExcluded', excluded]] as const) {
+          const previous = settings?.[field] ?? {}
+          const next = { ...previous }
+          if (values.length) next[provider] = values
+          else delete next[provider]
+          changes.push([field, next, previous])
+        }
+      }
+      // Commit the default last so a rejected removal cannot silently switch models.
+      changes.push([modelFieldOf(provider), model, settings?.[CLOUD_MODEL_FIELDS[provider]]])
+      const completed: typeof changes = []
+      try {
+        for (const change of changes) {
+          await saveSetting(change[0], change[1])
+          completed.push(change)
+        }
+      } catch (cause) {
+        let failure = cause
+        for (const [field, , previous] of completed.reverse()) {
+          try {
+            await saveSetting(field, previous)
+          } catch (rollback) {
+            failure = modelRollbackError(failure, rollback)
+          }
+        }
+        throw failure
+      }
+    })
+    imageModelWrites.current = operation.catch(() => {})
+    await operation
   }
 
   const updateVideoRow = (target: VideoRowTarget, patch: Partial<VideoRowState>): void => {
@@ -1365,12 +1531,14 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
       if (channel !== undefined) {
         const label = row.label.trim()
         if (label.length === 0) throw new Error(t('channelNameRequired'))
+        const selectedModels = selectableModelsOf(row)
+        const excludedModels = resolveModelExclusions(row.excludedModels, selectedModels)
         const updated: OpenAICompatChannel = {
           ...channel,
           label,
           baseURL: row.baseURL.trim(),
           model: row.model.trim(),
-          models: resolveOpenAICompatModels({ openaiCompatModel: row.model, openaiCompatModels: row.models }),
+          models: selectedModels,
           supportsGif: row.supportsGif,
           editModel: row.editModel.trim(),
           videoModel: row.videoModel.trim(),
@@ -1382,6 +1550,8 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
           editExtra: parseExtraFields(row.editExtraText, t('editExtraInvalid')),
           sizes: parseSizeTable(row.sizeTableText, t('sizeTableInvalid')),
         }
+        if (excludedModels.length > 0) updated.excludedModels = excludedModels
+        else delete updated.excludedModels
         const nextChannels = compatChannels.some(entry => entry.id === channel.id)
           ? compatChannels.map(entry => entry.id === channel.id ? updated : entry)
           : [...compatChannels, updated]
@@ -1410,17 +1580,22 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
       } else if (isSubscriptionProvider(provider)) {
         await Promise.resolve()
       } else {
+        const official = isModelListProvider(provider) ? provider : undefined
         const editExtra = provider === 'openai-compat' ? parseExtraFields(row.editExtraText, t('editExtraInvalid')) : {}
         const sizeTable = provider === 'openai' || provider === 'openai-compat' ? parseSizeTable(row.sizeTableText, t('sizeTableInvalid')) : {}
         const generateExtra = provider === 'openai-compat' ? parseExtraFields(row.generateExtraText, t('editExtraInvalid')) : {}
-        if (provider === 'openai') for (const tiers of Object.values(sizeTable)) for (const size of Object.values(tiers)) validateOfficialSize(row.model, size)
-        await saveSetting(modelFieldOf(provider), row.model)
+        const savedModel = official === undefined ? row.model : canonicalOfficialModelId(official, row.model)
+        if (provider === 'openai' && savedModel.length > 0) for (const tiers of Object.values(sizeTable)) for (const size of Object.values(tiers)) validateOfficialSize(savedModel, size)
+        const selectedModels = selectableModelsOf(row, official)
+        const excludedModels = resolveModelExclusions(
+          official === undefined ? row.excludedModels : row.excludedModels.map(id => canonicalOfficialModelId(official, id)),
+          selectedModels,
+        )
         await saveSetting(baseURLFieldOf(provider), row.baseURL)
         if (provider === 'google') await saveSetting('googleNative', row.googleNative)
         if (provider === 'openai') await saveSetting('openaiSizes', sizeTable)
         if (provider === 'openai-compat') {
           await saveSetting('openaiCompatLabel', row.label.trim())
-          await saveSetting('openaiCompatModels', resolveOpenAICompatModels({ openaiCompatModel: row.model, openaiCompatModels: row.models }))
           await saveSetting('openaiCompatSupportsGif', row.supportsGif)
           await saveSetting('openaiCompatEditModel', row.editModel.trim())
           await saveSetting('openaiCompatVideoModel', row.videoModel.trim())
@@ -1437,6 +1612,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
           await saveSetting('seedreamWatermark', row.watermark)
           await saveSetting('seedreamBackground', row.background)
         }
+        await writeModelSelection(provider as CloudImageProvider, savedModel, selectedModels, excludedModels)
         if (row.keyInput.trim().length > 0) {
           const keyRef = cloudCredentialRef(provider)
           if (keyRef === undefined) throw new Error(t('comfyuiNoKey'))
@@ -1846,6 +2022,9 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
   /** Pull the provider's image-capable model ids through the host route (Google and the OpenAI family). */
   const fetchProviderModels = async (provider: CloudImageProvider, channel?: OpenAICompatChannel): Promise<void> => {
     const target = channel === undefined ? provider : compatChannelRowKey(channel.id)
+    const generation = (modelFetchGenerations.current[target] ?? 0) + 1
+    modelFetchGenerations.current[target] = generation
+    const isCurrentRequest = (): boolean => modelFetchGenerations.current[target] === generation
     const blocked = providerActionBlockMessage(provider, channel)
     if (blocked !== undefined) {
       updateRow(target, { modelFetchMessage: blocked, modelFetchIsError: false })
@@ -1859,25 +2038,53 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
         body: JSON.stringify({ provider, action: 'models', ...(channel === undefined ? {} : { channel: channel.id }) }),
       })
       if (!response.ok) throw new Error(`HTTP ${String(response.status)}`)
-      const payload = await response.json() as { ok: boolean; models?: unknown; reason?: string; message?: string }
+      const payload = await response.json() as { ok: boolean; models?: unknown; otherModels?: unknown; reason?: string; message?: string }
       if (payload.ok && Array.isArray(payload.models)) {
-        const models = payload.models.filter((id): id is string => typeof id === 'string')
-        updateRow(target, {
-          modelOptions: models,
-          modelFetchMessage: models.length > 0 ? t('modelsFound', { n: String(models.length) }) : t('modelsNone'),
-          modelFetchIsError: models.length === 0,
+        if (!isCurrentRequest()) return
+        const official = provider === 'openai-compat' ? undefined : provider
+        const normalize = (id: string): string => official === undefined ? id.trim() : canonicalOfficialModelId(official, id)
+        const models = [...new Set(payload.models
+          .filter((id): id is string => typeof id === 'string')
+          .map(normalize)
+          .filter(Boolean))]
+        const otherModels = Array.isArray(payload.otherModels)
+          ? [...new Set(payload.otherModels
+            .filter((id): id is string => typeof id === 'string')
+            .map(normalize)
+            .filter(Boolean))]
+          : []
+        const found = models.length > 0 ? t('modelsFound', { n: String(models.length) }) : t('modelsNone')
+        updateRow(target, current => {
+          const excluded = new Set(current.excludedModels.map(normalize).filter(Boolean))
+          const currentModels = [...new Set(current.models.map(normalize).filter(Boolean))]
+            .filter(id => !excluded.has(id))
+          const currentDefault = normalize(current.model)
+          return {
+            modelOptions: models,
+            otherModelOptions: otherModels,
+            models: resolveOpenAICompatModels({
+              ...(currentDefault.length > 0 ? { openaiCompatModel: currentDefault } : {}),
+              openaiCompatModels: [...currentModels, ...models.filter(id => !excluded.has(id))],
+            }),
+            modelFetchMessage: otherModels.length > 0 ? found + t('otherModelsFound', { n: String(otherModels.length) }) : found,
+            modelFetchIsError: models.length === 0 && otherModels.length === 0,
+          }
         })
       } else if (payload.reason === 'missing-key') {
+        if (!isCurrentRequest()) return
         updateRow(target, { modelFetchMessage: t('badgeMissing'), modelFetchIsError: true })
       } else if (payload.reason === 'unauthorized') {
+        if (!isCurrentRequest()) return
         updateRow(target, { modelFetchMessage: t('testUnauthorized'), modelFetchIsError: true })
       } else {
+        if (!isCurrentRequest()) return
         updateRow(target, { modelFetchMessage: providerErrorMessage(payload.message), modelFetchIsError: true })
       }
     } catch (cause) {
+      if (!isCurrentRequest()) return
       updateRow(target, { modelFetchMessage: cause instanceof Error ? cause.message : String(cause), modelFetchIsError: true })
     } finally {
-      updateRow(target, { fetchingModels: false })
+      if (isCurrentRequest()) updateRow(target, { fetchingModels: false })
     }
   }
 
@@ -2066,9 +2273,30 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
     const keyReadOnly = row.keyInfo?.writable === false
     const keyUnavailable = !credentialsAvailable()
     const providerLabel = provider === 'openai-compat' && row.label.trim().length > 0 ? row.label.trim() : providerLabels[provider]
-    const compatModelChoices = provider === 'openai-compat'
-      ? resolveOpenAICompatModels({ openaiCompatModel: row.model, openaiCompatModels: [...row.models, ...row.modelOptions] })
-      : []
+    // The selectable list is the row's draft list plus its default. Recognized
+    // discoveries are merged into row.models when a fetch lands.
+    const modelListProvider = isModelListProvider(provider) ? provider : undefined
+    const selectableModels = selectableModelsOf(row, modelListProvider)
+    const defaultModel = modelListProvider === undefined ? row.model.trim() : canonicalOfficialModelId(modelListProvider, row.model)
+    const normalizeModelInput = (): void => {
+      if (provider === 'openai-compat') {
+        updateRow(target, current => {
+          const model = current.model.trim()
+          return {
+            models: resolveOpenAICompatModels({ openaiCompatModel: model, openaiCompatModels: current.models }),
+            excludedModels: current.excludedModels.filter(value => value.trim() !== model),
+          }
+        })
+      } else if (modelListProvider !== undefined) {
+        updateRow(target, current => {
+          const model = canonicalOfficialModelId(modelListProvider, current.model)
+          return {
+            model,
+            excludedModels: current.excludedModels.filter(value => canonicalOfficialModelId(modelListProvider, value) !== model),
+          }
+        })
+      }
+    }
     return (
       <div className="dsh-ig-provider-body">
         <form onSubmit={(event) => { event.preventDefault(); void saveProviderRow(provider, channel) }}>
@@ -2128,16 +2356,10 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
                   className="dsh-ig-input"
                   value={row.model}
                   onChange={event => { update({ model: event.target.value }) }}
-                  onBlur={() => {
-                    if (provider === 'openai-compat') update({ models: resolveOpenAICompatModels({ openaiCompatModel: row.model, openaiCompatModels: row.models }) })
-                  }}
-                  list={modelListId}
-                  required={provider !== 'openai-compat'}
+                  onBlur={normalizeModelInput}
+                  required={provider !== 'openai-compat' && !(row.model.trim().length === 0 && selectableModels.length === 0)}
                   disabled={!settingsWritable}
                 />
-                <datalist id={modelListId}>
-                  {row.modelOptions.map(id => <option key={id} value={id} />)}
-                </datalist>
                 <button
                   type="button"
                   className="dsh-ig-btn-secondary"
@@ -2146,7 +2368,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
                 >{row.fetchingModels ? t('fetchingModels') : t('fetchModels')}</button>
               </div>
             ) : (
-              <input className="dsh-ig-input" value={row.model} onChange={event => { update({ model: event.target.value }) }} required disabled={!settingsWritable} />
+              <input className="dsh-ig-input" value={row.model} onChange={event => { update({ model: event.target.value }) }} onBlur={normalizeModelInput} required={provider !== 'openai-compat' && !(row.model.trim().length === 0 && selectableModels.length === 0)} disabled={!settingsWritable} />
             )}
             {modelPullSupported(provider) ? (
               row.modelFetchMessage.length > 0 ? (
@@ -2156,32 +2378,97 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps) {
               )
             ) : null}
           </label>
-          {provider === 'openai-compat' && compatModelChoices.length > 0 ? (
-            <div className="dsh-ig-field">
-              <span className="dsh-ig-label">{t('availableModels')}</span>
-              <div className="dsh-ig-model-picker">
-                {compatModelChoices.map(id => {
-                  const isDefault = row.model.trim() === id
-                  const checked = isDefault || row.models.includes(id)
+          {selectableModels.length > 0 ? (
+            <div className="dsh-ig-field" data-model-selection={target}>
+              <span className="dsh-ig-label">{t('selectedModels', { n: String(selectableModels.length) })}</span>
+              <div className="dsh-ig-fetched-model-picker" role="list">
+                {selectableModels.map(id => {
+                  const isDefault = defaultModel === id
                   return (
-                    <label className="dsh-ig-check-row" key={id} title={id}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={!settingsWritable || isDefault}
-                        onChange={event => {
-                          const models = event.target.checked ? [...row.models, id] : row.models.filter(model => model !== id)
-                          update({ models: resolveOpenAICompatModels({ openaiCompatModel: row.model, openaiCompatModels: models }) })
-                        }}
-                      />
-                      <span className="dsh-ig-model-option">{id}</span>
-                      {isDefault ? <span className="dsh-ig-model-default">{t('defaultModelTag')}</span> : null}
-                    </label>
+                    <span className={`dsh-ig-selected-model${isDefault ? ' is-active' : ''}`} key={id} role="listitem" data-selected-model={id}>
+                      <button
+                        type="button"
+                        className="dsh-ig-selected-model-pick"
+                        title={id}
+                        aria-pressed={isDefault}
+                        disabled={!settingsWritable}
+                        onClick={() => { selectModelAsDefault(target, id) }}
+                      >
+                        <span>{id}</span>
+                        {isDefault ? <span className="dsh-ig-model-default">{t('defaultModelTag')}</span> : null}
+                      </button>
+                      <button
+                        type="button"
+                        className="dsh-ig-selected-model-remove"
+                        title={t('removeModelTitle')}
+                        aria-label={`${t('removeModelTitle')} ${id}`}
+                        disabled={!settingsWritable}
+                        onClick={() => { removeSelectableModel(target, id) }}
+                      >×</button>
+                    </span>
                   )
                 })}
               </div>
-              <span className="dsh-ig-hint">{t('availableModelsHint')}</span>
+              <span className="dsh-ig-hint">{t('selectedModelsHint')}</span>
             </div>
+          ) : null}
+          {row.modelOptions.length > 0 ? (
+            <div className="dsh-ig-field">
+              <span className="dsh-ig-label">{t('fetchedModels')}</span>
+              <div className="dsh-ig-fetched-model-picker" role="list">
+                {row.modelOptions.map(id => {
+                  const optionId = modelListProvider === undefined ? id.trim() : canonicalOfficialModelId(modelListProvider, id)
+                  const isSelected = selectableModels.includes(optionId)
+                  return (
+                    <button
+                      type="button"
+                      className="dsh-ig-fetched-model-option"
+                      key={id}
+                      title={id}
+                      aria-pressed={isSelected}
+                      disabled={!settingsWritable}
+                      onClick={() => {
+                        if (isSelected) revealModelSelection(target, optionId)
+                        else addSelectableModel(target, optionId)
+                      }}
+                    >
+                      <span>{id}</span>
+                      {isSelected ? <span className="dsh-ig-model-default">{t('modelAddedTag')}</span> : null}
+                    </button>
+                  )
+                })}
+              </div>
+              <span className="dsh-ig-hint">{t('fetchedModelsHint')}</span>
+            </div>
+          ) : null}
+          {row.otherModelOptions.length > 0 ? (
+            <details className="dsh-ig-field">
+              <summary className="dsh-ig-label">{t('otherModels', { n: String(row.otherModelOptions.length) })}</summary>
+              <div className="dsh-ig-fetched-model-picker" role="list">
+                {row.otherModelOptions.map(id => {
+                  const optionId = modelListProvider === undefined ? id.trim() : canonicalOfficialModelId(modelListProvider, id)
+                  const isSelected = selectableModels.includes(optionId)
+                  return (
+                    <button
+                      type="button"
+                      className="dsh-ig-fetched-model-option"
+                      key={id}
+                      title={id}
+                      aria-pressed={isSelected}
+                      disabled={!settingsWritable}
+                      onClick={() => {
+                        if (isSelected) revealModelSelection(target, optionId)
+                        else addSelectableModel(target, optionId)
+                      }}
+                    >
+                      <span>{id}</span>
+                      {isSelected ? <span className="dsh-ig-model-default">{t('modelAddedTag')}</span> : null}
+                    </button>
+                  )
+                })}
+              </div>
+              <span className="dsh-ig-hint">{t('otherModelsHint')}</span>
+            </details>
           ) : null}
           {provider === 'openai-compat' ? (
             <label className="dsh-ig-field">

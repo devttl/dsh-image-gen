@@ -94,9 +94,13 @@ export type ProbeResult =
   | { ok: true; reachableOnly?: boolean }
   | { ok: false; reason: 'missing-key' | 'unauthorized' | 'invalid-response' | 'error'; message?: string }
 
-/** Model-pull outcome: a filtered list of image-capable model ids on success. */
+/**
+ * Model-pull outcome: recognized image-capable model ids on success. A relay
+ * also lists the remaining ids in `otherModels` so the user can pick one that
+ * the keyword classifier does not recognize.
+ */
 export type ModelsResult =
-  | { ok: true; models: string[] }
+  | { ok: true; models: string[]; otherModels?: string[] }
   | { ok: false; reason: 'missing-key' | 'unauthorized' | 'error'; message?: string }
 
 /** Extract bare model ids from a Google `list models` payload (`models/{id}`). */
@@ -257,10 +261,19 @@ export async function fetchOpenAIImageModels(
   if (!result.ok) return result
   if (result.payload === null) return { ok: false, reason: 'error', message: '响应不是有效的 JSON' }
   const ids = parseOpenAIModelIds(result.payload)
+  if (provider === 'openai-compat') {
+    // A relay's `/models` response has no portable capability field, so a
+    // custom image model can have any id. The keyword list only classifies:
+    // recognized ids widen the workbench, and every other id stays visible
+    // for the user to pick explicitly. The request is the capability check.
+    const models = filterRelayImageModelIds(ids)
+    const recognized = new Set(models)
+    const otherModels = ids.filter(id => !recognized.has(id))
+    return { ok: true, models, ...(otherModels.length > 0 ? { otherModels } : {}) }
+  }
   return {
     ok: true,
     models: provider === 'openai' ? filterOpenAIImageModelIds(ids)
-      : provider === 'openai-compat' ? filterRelayImageModelIds(ids)
       : provider === 'seedream' ? filterSeedreamImageModelIds(ids)
       : provider === 'xai' ? ids
       : filterZhipuImageModelIds(ids),
@@ -312,7 +325,7 @@ export async function probeProviderConnection(
   }
   const target = probeTarget(provider, config, apiKey)
   const result = await fetchClassifiedJson(providerTransport(config.providerProxies, provider)?.fetch ?? fetch, target.url, target.headers, apiKey, signal)
-  return result.ok ? { ok: true } : result
+  return result.ok ? classifyProbePayload(result.payload, false) : result
 }
 
 /** Probe the local ComfyUI service without any credential. */
@@ -328,7 +341,7 @@ export async function probeComfyUIConnection(
   }).catch((error: unknown) => {
     throw new Error(error instanceof Error ? error.message : String(error))
   })
-  if (response.ok) return { ok: true }
+  if (response.ok) return classifyProbePayload(await response.json().catch(() => null), true)
   return { ok: false, reason: 'error', message: `HTTP ${String(response.status)}` }
 }
 

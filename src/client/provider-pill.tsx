@@ -19,8 +19,10 @@ import {
   studioModelOptionsForMode,
   activeComfyUIWorkflow,
   cloudCredentialRef,
-  currentSeedreamModel,
+  isOfficialImageProvider,
   resolveComfyUIWorkflows,
+  resolveCompatModelSelection,
+  resolveOfficialModelSelection,
   isSubscriptionProvider,
   resolveOpenAICompatChannel,
   localizeChannelLabel,
@@ -28,6 +30,7 @@ import {
   resolveOpenAICompatModels,
   type CloudImageProvider,
   type ComfyUIWorkflowEntry,
+  type OfficialImageProvider,
   type OpenAICompatChannel,
   type ImageProvider,
   type SubscriptionProvider,
@@ -47,6 +50,9 @@ export interface PillSettings {
   openaiCompatLabel?: string
   openaiCompatModel?: string
   openaiCompatModels?: readonly string[]
+  openaiCompatExcludedModels?: readonly string[]
+  imageModels?: Partial<Record<OfficialImageProvider, readonly string[]>>
+  imageModelsExcluded?: Partial<Record<OfficialImageProvider, readonly string[]>>
   openaiCompatChannels?: readonly OpenAICompatChannel[]
   openaiCompatActiveChannel?: string
   seedreamModel?: string
@@ -319,13 +325,10 @@ export function pillModelOf(provider: ImageProvider, value: PillSettings | undef
   }
   if (provider === 'openai-compat') {
     const channel = resolveOpenAICompatChannel(value ?? {}, channelId)
-    return channel.model.trim().length > 0 ? channel.model.trim() : DEFAULT_MODELS[provider]
+    return resolveCompatModelSelection(channel.model, channel.models, channel.excludedModels).model
   }
-  const field = PILL_MODEL_FIELDS[provider]
-  const stored = field === undefined ? undefined : value?.[field]
-  // A retired Seedream model runs on its replacement, which the row names.
-  if (provider === 'seedream') return currentSeedreamModel(typeof stored === 'string' ? stored : undefined)
-  return typeof stored === 'string' && stored.length > 0 ? stored : DEFAULT_MODELS[provider]
+  if (isOfficialImageProvider(provider)) return resolveOfficialModelSelection(value ?? {}, provider).model
+  return ''
 }
 
 /**
@@ -345,7 +348,8 @@ export function pillModelOptionsOf(provider: ImageProvider, value: PillSettings 
   if (provider === 'openai-compat') {
     const channel = resolveOpenAICompatChannel(value ?? {}, channelId)
     const discovered = profile?.configured ? studioModelOptionsForMode(profile, 'generate').map(option => option.value) : []
-    return resolveOpenAICompatModels({ openaiCompatModel: pillModelOf(provider, value, channel.id), openaiCompatModels: [...(channel.models ?? []), ...discovered] })
+    const selection = resolveCompatModelSelection(channel.model, channel.models, channel.excludedModels)
+    return resolveOpenAICompatModels({ openaiCompatModel: selection.model, openaiCompatModels: [...selection.models, ...discovered] })
   }
   if (PILL_MODEL_FIELDS[provider] === undefined || !profile?.configured) return []
   const models = resolveOpenAICompatModels({

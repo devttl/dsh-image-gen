@@ -421,10 +421,12 @@ describe('getDshWorkspaceRoots & dynamic deletion', () => {
     const fakeWs = await mkdtemp(join(tmpdir(), 'dsh-fake-ws-'))
     const savedUserProfile = process.env.USERPROFILE
     const savedHome = process.env.HOME
+    const savedDshHome = process.env.DSH_HOME
 
     try {
       process.env.USERPROFILE = fakeHome
       process.env.HOME = fakeHome
+      process.env.DSH_HOME = join(fakeHome, '.dsh')
 
       const storagesDir = join(fakeHome, '.dsh', 'storages')
       await mkdir(storagesDir, { recursive: true })
@@ -456,6 +458,8 @@ describe('getDshWorkspaceRoots & dynamic deletion', () => {
     } finally {
       process.env.USERPROFILE = savedUserProfile
       process.env.HOME = savedHome
+      if (savedDshHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = savedDshHome
       await rm(fakeHome, { recursive: true, force: true }).catch(() => {})
       await rm(fakeWs, { recursive: true, force: true }).catch(() => {})
     }

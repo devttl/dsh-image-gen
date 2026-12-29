@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, Sparkles } from 'lucide-react'
 import { pickLocaleText, type UiLanguage } from './locale-language.js'
-import { openAICompatKeyRef, type OpenAICompatChannel } from '../shared.js'
+import { openAICompatKeyRef, resolveModelExclusions, type OpenAICompatChannel } from '../shared.js'
 import { writeSetting } from './settings-write.js'
 
 export const CUSTOM_CHANNEL_PROPOSAL_KIND = 'dsh-custom-channel-proposal'
@@ -57,7 +57,28 @@ export function CustomChannelProposalCard(props: { node: { data: ProposalState }
     try {
       const keyRef = openAICompatKeyRef(proposal.channelId)
       const current = props.scope.getSnapshot().value?.openaiCompatChannels ?? []
-      const channel: OpenAICompatChannel = { id: proposal.channelId, label: proposal.label, keyRef, baseURL: proposal.baseURL, model: proposal.model, models: proposal.models ?? [], editModel: proposal.editModel ?? '', ...(proposal.customProtocol === undefined ? {} : { customProtocol: proposal.customProtocol }) }
+      const previous = current.find(item => item.id === proposal.channelId)
+      const proposedDefault = proposal.model.trim()
+      // Only the default model is explicitly re-selected by saving this card.
+      // Optional recommendations the user already removed stay removed.
+      const excludedModels = resolveModelExclusions(previous?.excludedModels, [proposedDefault])
+      const excluded = new Set(excludedModels)
+      const models = [...new Set([proposedDefault, ...(proposal.models ?? [])].map(value => value.trim()).filter(Boolean))]
+        .filter(value => !excluded.has(value))
+      const channel: OpenAICompatChannel = {
+        ...(previous ?? { id: proposal.channelId, label: proposal.label, keyRef, baseURL: proposal.baseURL, model: proposedDefault }),
+        id: proposal.channelId,
+        label: proposal.label,
+        keyRef,
+        baseURL: proposal.baseURL,
+        model: proposedDefault,
+        models,
+        editModel: proposal.editModel ?? '',
+        ...(proposal.customProtocol === undefined ? {} : { customProtocol: proposal.customProtocol }),
+      }
+      if (proposal.customProtocol === undefined) delete channel.customProtocol
+      if (excludedModels.length > 0) channel.excludedModels = excludedModels
+      else delete channel.excludedModels
       const next = [...current.filter(item => item.id !== proposal.channelId), channel]
       await writeSetting(props.scope, 'openaiCompatChannels', next, 'Could not save custom channel settings')
       if (key.trim()) { const result = await props.credentials.set(keyRef, key.trim()); if (!result.ok) throw new Error(result.error?.message ?? 'Could not save API key') }
