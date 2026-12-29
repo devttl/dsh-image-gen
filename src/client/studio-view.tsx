@@ -205,6 +205,8 @@ export const StudioView: FC<{
   initialPrompt?: string | undefined
   /** Reference image applied once on arrival (e.g. an inspiration card used as 图生图 input). */
   initialReference?: File | undefined
+  /** Complete reference set applied once on arrival (e.g. a character recipe handoff). */
+  initialReferences?: File[] | undefined
   /**
    * Canvas surface opened first: 'preview' (single-image viewer, the default)
    * or 'infinite' (the Fabric.js editor). The right-sidebar variant opens the
@@ -220,6 +222,7 @@ export const StudioView: FC<{
   showInfiniteCanvasHint?: boolean
   onInitialPromptApplied?(): void
   onInitialReferenceApplied?(): void
+  onInitialReferencesApplied?(): void
   /** Nonce asking the workbench to open the infinite canvas once. */
   openInfiniteCanvasRequest?: number | undefined
   onOpenInfiniteCanvasApplied?(): void
@@ -229,7 +232,7 @@ export const StudioView: FC<{
   canvasOnly?: boolean
   onCanvasSurfaceChange?(surface: 'preview' | 'infinite'): void
   canvasActive?: boolean
-}> = ({ locale, credentialEvents, workspace, initialPrompt, initialReference, initialCanvasSurface, onCanvasSurfaceChange, canvasActive = true, showInfiniteCanvasHint, openInfiniteCanvasRequest, onOpenInfiniteCanvasApplied, onInitialPromptApplied, onInitialReferenceApplied, onOpenInspiration, onOpenSettings, canvasOnly = false }) => {
+}> = ({ locale, credentialEvents, workspace, initialPrompt, initialReference, initialReferences, initialCanvasSurface, onCanvasSurfaceChange, canvasActive = true, showInfiniteCanvasHint, openInfiniteCanvasRequest, onOpenInfiniteCanvasApplied, onInitialPromptApplied, onInitialReferenceApplied, onInitialReferencesApplied, onOpenInspiration, onOpenSettings, canvasOnly = false }) => {
   const [lang, setLang] = useState<'zh' | 'en'>(() => locale?.getSnapshot?.().active?.startsWith('en') ? 'en' : 'zh')
   const [config, setConfig] = useState<StudioConfigResponse | null>(null)
   const [configLoading, setConfigLoading] = useState(true)
@@ -1100,6 +1103,21 @@ export const StudioView: FC<{
     setMode('edit')
     onInitialReferenceApplied?.()
   }, [initialReference, onInitialReferenceApplied])
+
+  // A handoff from a recipe is a complete reference set. Replace any
+  // references restored from the previous Studio session before adding it,
+  // otherwise an earlier generation can silently contaminate the new one.
+  const appliedReferencesRef = useRef<File[] | null>(null)
+  useEffect(() => {
+    if (initialReferences === undefined || initialReferences.length === 0 || appliedReferencesRef.current === initialReferences) return
+    appliedReferencesRef.current = initialReferences
+    releasePreviews(referencesRef.current.map(item => item.previewUrl))
+    referencesRef.current = []
+    setReferences([])
+    void addReferenceFiles(initialReferences)
+    setMode('edit')
+    onInitialReferencesApplied?.()
+  }, [initialReferences, onInitialReferencesApplied])
 
   const appliedOpenInfiniteRef = useRef<number | undefined>(undefined)
   useEffect(() => {

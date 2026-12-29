@@ -47,7 +47,7 @@
 - [ ] **自定义渠道工具**：`registerCustomChannelTool(ctx)` 未在 `src/index.ts` 调用；`customChannelProposalDefinition` / `CustomChannelProposalCard` 未在 `src/client/index.tsx` 注册。
 - [ ] **自定义渠道 live-test 路由**：`CUSTOM_CHANNEL_LIVE_TEST_ROUTE` / `handleCustomChannelLiveTest` 未注册。
 - [ ] **服务端图库**：`src/gallery-route.ts`、`src/gallery-store.ts` 与 `GALLERY_ROUTE` 未移植。
-- [ ] **角色参考库**：`src/character-reference*.ts`、`src/client/character-reference-*.ts*` 及角色数据未移植。
+- [x] **角色参考库**：已移植 `src/character-reference*.ts`、角色数据（6 个 JSON 及打包复制脚本）、`src/client/character-reference-*.ts*`；灵感页新增「角色制作」标签，支持人像/服装/姿势配方、收藏、生成角色 Prompt，并带入工作台多参考图或当前会话草稿；灵感路由新增角色目录与图片代理端点。
 - [ ] **画布变更队列**：`src/canvas-mutations-route.ts` / `CANVAS_MUTATIONS_ROUTE` 未移植。
 - [ ] **其余源码差异**：`src/index.ts`、`src/shared.ts`、`src/config.ts`、`src/comfyui*.ts`、`video-*.ts`、`provider-pill.tsx`、`plugin-style.ts`、`studio-*.tsx` 等 87 个文件与上游存在内容差异；测试文件也缺少上游新增部分。
 

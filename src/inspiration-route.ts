@@ -18,6 +18,13 @@ import {
   type ResolvedInspirationCatalog,
   type ResolvedSource,
 } from './inspiration.js'
+import {
+  CHARACTER_REFERENCE_SOURCE_VERSION,
+  characterReferenceImageCandidates,
+  publicCharacterReferenceCatalog,
+  type CharacterReferenceImageVariant,
+  type CharacterReferenceKind,
+} from './character-reference.js'
 
 const MAX_INDEX_BYTES = 3 * 1024 * 1024
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024
@@ -77,6 +84,9 @@ export function createInspirationRoute(deps: InspirationRouteDeps = {}) {
     if (req.method === 'GET' && url.pathname === '/catalog') {
       return json(res, 200, publicInspirationCatalog(activeCatalog))
     }
+    if (req.method === 'GET' && url.pathname === '/character/catalog') {
+      return json(res, 200, publicCharacterReferenceCatalog())
+    }
     if (req.method === 'POST' && url.pathname === '/refresh') {
       try {
         const refreshed = await fetchSnapshot(getRequest())
@@ -96,6 +106,18 @@ export function createInspirationRoute(deps: InspirationRouteDeps = {}) {
       hostFailures.clear()
       await cache.clear()
       return json(res, 200, { ok: true })
+    }
+    const characterMatch = /^\/character\/(portrait|costume|pose)\/([a-zA-Z0-9_-]{1,120})\/(thumbnail|original|depth-thumbnail|depth-original)$/u.exec(url.pathname)
+    if (req.method === 'GET' && characterMatch !== null) {
+      const [, rawKind, id, rawVariant] = characterMatch
+      const kind = rawKind as CharacterReferenceKind | undefined
+      const variant = rawVariant as CharacterReferenceImageVariant | undefined
+      if (kind === undefined || id === undefined || variant === undefined) return jsonError(res, 404, 'character-reference-not-found')
+      const urls = characterReferenceImageCandidates(kind, id, variant)
+      if (urls.length === 0) return jsonError(res, 404, 'character-reference-not-found')
+      const result = await serveRemoteImage(req, res, getRequest(), `character_${CHARACTER_REFERENCE_SOURCE_VERSION}_${kind}_${id}_${variant}`, urls)
+      if (result.served) return
+      return jsonError(res, 502, result.failure === undefined ? 'source-image-unavailable' : `source-image-unavailable: ${result.failure}`)
     }
     const match = /^\/image\/([a-z0-9-]{1,80})\/([a-zA-Z0-9_-]{1,120})$/u.exec(url.pathname)
     if (req.method !== 'GET' || match === null) return jsonError(res, 404, 'not-found')
