@@ -1,5 +1,7 @@
 # 本地代码 vs 上游 v0.15.1 差异清单
 
+> 旧版核对记录（基线 `07c8933`），部分统计与状态已过期。完整的 `v0.13.0–v0.15.1` 补漏核查见 [upstream-v0.13.0-v0.15.1-audit.md](./upstream-v0.13.0-v0.15.1-audit.md)。
+
 - 本地：`integrate/video-backend` / `07c8933`（package `@devttl/dsh-image-gen` 0.0.9）
 - 上游：tag `v0.15.1` / `ddc96a9`（package `dsh-image-gen` 0.15.1）
 - 统计范围：`src/` 下的源码文件，比较时忽略 BOM 与 CRLF/LF 换行差异。
